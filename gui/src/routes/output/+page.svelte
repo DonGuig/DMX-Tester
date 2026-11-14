@@ -55,6 +55,19 @@
   let running = $state(false);
   let error = $state<string | null>(null);
   let status = $state.raw<OutputStatus | null>(null);
+  // Set briefly when a value is changed while stopped, to light up the banner.
+  let nudged = $state(false);
+  let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function nudge() {
+    nudged = false;
+    clearTimeout(nudgeTimer);
+    // Next frame, so that the animation restarts on repeated attempts.
+    requestAnimationFrame(() => {
+      nudged = true;
+      nudgeTimer = setTimeout(() => (nudged = false), 900);
+    });
+  }
 
   let maxRate = $derived(protocol === "enttec" ? 40 : 100);
   let unicast = $derived(protocol === "sacn" ? sacnUnicast.trim() : artnetUnicast.trim());
@@ -163,6 +176,7 @@
   function send(updates: [number, number][]) {
     for (const [address, value] of updates) values[address - 1] = value;
     if (running) invoke("output_set", { updates }).catch(() => {});
+    else nudge();
   }
 
   function setAll(value: number) {
@@ -304,12 +318,22 @@
     </div>
 
     <button class="power" class:running onclick={() => (running ? stop() : start())}>
-      {running ? "Stop" : "Start sending"}
+      {#if running}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5" /></svg>
+        Stop
+      {:else}
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" /></svg>
+        Start sending
+      {/if}
     </button>
   </div>
 
   {#if shownError}
     <div class="banner error">{shownError}</div>
+  {:else if !running}
+    <div class="banner idle" class:nudged>
+      <strong>Not sending.</strong> Values you set here are kept, and go out when you press Start sending.
+    </div>
   {:else if running && problem}
     <div class="banner warn">{problem} The previous settings stay in use.</div>
   {:else if running && status?.conflict}
@@ -417,6 +441,13 @@
     align-self: center;
   }
 
+  aside input,
+  aside button {
+    height: 24px;
+    font-size: 12px;
+    padding: 2px 6px;
+  }
+
   aside p {
     margin: 0;
     color: var(--muted);
@@ -486,19 +517,71 @@
     height: 44px;
   }
 
+  /* The one control that makes anything happen: solid and glowing while the
+     window is not sending. */
   .power {
-    height: 28px;
-    min-width: 116px;
-    font-weight: 600;
-    background: #173a2a;
-    border-color: var(--ok);
-    color: var(--ok);
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 24px;
+    min-width: 120px;
+    font-weight: 700;
+    background: var(--ok);
+    border-color: #7dffbd;
+    color: #04170d;
+    box-shadow: 0 0 14px rgba(71, 209, 140, 0.7);
+    animation: glow 1.6s ease-in-out infinite;
+  }
+
+  .power:hover {
+    border-color: #ffffff;
+    background: #5fe6a2;
+  }
+
+  .power svg {
+    width: 12px;
+    height: 12px;
+    fill: currentColor;
   }
 
   .power.running {
     background: #3a1a1e;
     border-color: var(--danger);
     color: #ffb3b3;
+    box-shadow: none;
+    animation: none;
+  }
+
+  .power.running:hover {
+    background: #4a2026;
+  }
+
+  .banner.idle {
+    background: #16281f;
+    color: #b9ecd2;
+  }
+
+  .banner.idle.nudged {
+    background: var(--ok);
+    color: #04170d;
+  }
+
+  @keyframes glow {
+    0%,
+    100% {
+      box-shadow: 0 0 6px rgba(71, 209, 140, 0.45);
+    }
+    50% {
+      box-shadow: 0 0 22px 4px rgba(71, 209, 140, 0.95);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .power {
+      animation: none;
+    }
   }
 
   footer {
