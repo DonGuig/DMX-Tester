@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/dmx-core", "gui/src-tauri"]
+# The Tauri app needs the built frontend, so plain `cargo build/test` only
+# touches the core crate.
+default-members = ["crates/dmx-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Guillaume Couturier"]
+
+[workspace.dependencies]
+dmx-core = { path = "crates/dmx-core" }
+serde = { version = "1", features = ["derive"] }

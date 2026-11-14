@@ -1,0 +1,15 @@
+# Rust
+target
+
+# Node / Svelte / Vite
+node_modules
+gui/build
+gui/.svelte-kit
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Tauri generated schemas
+gui/src-tauri/gen
+
+# OS cruft
+.DS_Store

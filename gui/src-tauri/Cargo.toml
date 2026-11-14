@@ -1,0 +1,21 @@
+[package]
+name = "dmx-tester"
+description = "Visualise, test and troubleshoot DMX over Art-Net, sACN and USB interfaces"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lib]
+# The `_lib` suffix keeps the lib name distinct from the bin name (an issue on
+# Windows; see rust-lang/cargo#8519).
+name = "dmx_tester_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = "1"
+dmx-core = { workspace = true }

@@ -1,0 +1,531 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import Dial from "$lib/Dial.svelte";
+  import DmxGrid from "$lib/DmxGrid.svelte";
+  import Fader from "$lib/Fader.svelte";
+  import { parseAddressList } from "$lib/addresses";
+  import {
+    ENTTEC_TIME_UNIT_US,
+    artnetParts,
+    inRange,
+    isIpv4,
+    type NetInterface,
+    type OutputConfig,
+    type OutputStatus,
+    type OutputTarget,
+    type SerialDevice,
+  } from "$lib/ipc";
+
+  // --- Destination and technical settings (top strip) ---
+  let protocol = $state<"sacn" | "artNet" | "enttec">("sacn");
+  let nic = $state(""); // "" lets the system choose
+  let sacnUniverse = $state(1);
+  let sacnUnicast = $state("");
+  let priority = $state(100);
+  let sourceName = $state("DMX Tester");
+  let artnetAddress = $state(0);
+  let artnetUnicast = $state("");
+  let serialPort = $state("");
+  let dmxPort = $state(0);
+  let breakUs = $state(181);
+  let mabUs = $state(21);
+  let rateHz = $state(40);
+  let slots = $state(512);
+  let mode = $state<"grid" | "faders">("grid");
+
+  let interfaces = $state<NetInterface[]>([]);
+  let serialPorts = $state<SerialDevice[]>([]);
+
+  // --- Values. This window is the source of truth; the backend mirrors it. ---
+  let values = $state<number[]>(new Array(512).fill(0));
+  let level = $state(255);
+  let hovered = $state<number | null>(null);
+
+  interface FaderDef {
+    id: number;
+    label: string;
+    addresses: string;
+    value: number;
+  }
+  let faders = $state<FaderDef[]>([{ id: 1, label: "Fader 1", addresses: "1", value: 0 }]);
+  let nextFaderId = 2;
+
+  // --- Sending state ---
+  let running = $state(false);
+  let error = $state<string | null>(null);
+  let status = $state.raw<OutputStatus | null>(null);
+
+  let maxRate = $derived(protocol === "enttec" ? 40 : 100);
+  let unicast = $derived(protocol === "sacn" ? sacnUnicast.trim() : artnetUnicast.trim());
+  let unicastValid = $derived(unicast === "" || isIpv4(unicast));
+
+  /** What is wrong with the settings, or null when they can be used. */
+  let problem = $derived.by<string | null>(() => {
+    if (!(rateHz >= 1 && rateHz <= maxRate)) return `The frame rate must be between 1 and ${maxRate} Hz.`;
+    if (!inRange(slots, 1, 512)) return "The number of slots must be between 1 and 512.";
+    if (protocol === "sacn") {
+      if (!inRange(sacnUniverse, 1, 63999)) return "sACN universes go from 1 to 63999.";
+      if (!inRange(priority, 0, 200)) return "sACN priority goes from 0 to 200.";
+    } else if (protocol === "artNet") {
+      if (!inRange(artnetAddress, 0, 32767)) return "Art-Net universes (Port-Addresses) go from 0 to 32767.";
+    } else {
+      if (!serialPort) return "Select the USB port of the interface.";
+      if (!(breakUs >= 96 && breakUs <= 1355)) return "The break must be between 96 and 1355 µs.";
+      if (!(mabUs >= 11 && mabUs <= 1355)) return "The mark after break must be between 11 and 1355 µs.";
+    }
+    if (protocol !== "enttec" && !unicastValid) return "The destination is not a valid IPv4 address.";
+    return null;
+  });
+
+  let config = $derived.by<OutputConfig | null>(() => {
+    if (problem) return null;
+    let target: OutputTarget;
+    if (protocol === "sacn") {
+      target = {
+        type: "sacn",
+        universe: sacnUniverse,
+        nic: nic || null,
+        destination: unicast || null,
+        priority,
+        sourceName,
+        preview: false,
+      };
+    } else if (protocol === "artNet") {
+      target = { type: "artNet", portAddress: artnetAddress, nic: nic || null, destination: unicast || null };
+    } else {
+      target = {
+        type: "enttec",
+        port: serialPort,
+        dmxPort,
+        breakTime: Math.round(breakUs / ENTTEC_TIME_UNIT_US),
+        mabTime: Math.round(mabUs / ENTTEC_TIME_UNIT_US),
+      };
+    }
+    return { target, rateHz, slots };
+  });
+  let configKey = $derived(JSON.stringify(config));
+
+  // Backend calls are queued so that start, stop and changes never overlap.
+  let queue: Promise<void> = Promise.resolve();
+
+  function apply(next: OutputConfig | null) {
+    queue = queue.then(async () => {
+      try {
+        if (next) {
+          await invoke("output_open", { config: next, values: $state.snapshot(values) });
+          error = null;
+        } else {
+          await invoke("output_close");
+          status = null;
+        }
+      } catch (e) {
+        error = String(e);
+        running = false;
+        status = null;
+      }
+    });
+  }
+
+  function start() {
+    if (!config) {
+      error = problem;
+      return;
+    }
+    running = true;
+    apply(config);
+  }
+
+  function stop() {
+    running = false;
+    apply(null);
+  }
+
+  // While sending, setting changes are applied live.
+  let appliedKey = "";
+  $effect(() => {
+    const key = configKey;
+    if (!running) {
+      appliedKey = "";
+      return;
+    }
+    if (key === "null" || key === appliedKey) {
+      if (appliedKey === "") appliedKey = key;
+      return;
+    }
+    const first = appliedKey === "";
+    appliedKey = key;
+    if (first) return; // start() has just sent this one
+    const timer = setTimeout(() => apply(JSON.parse(key)), 250);
+    return () => clearTimeout(timer);
+  });
+
+  function send(updates: [number, number][]) {
+    for (const [address, value] of updates) values[address - 1] = value;
+    if (running) invoke("output_set", { updates }).catch(() => {});
+  }
+
+  function setAll(value: number) {
+    send(Array.from({ length: 512 }, (_, i) => [i + 1, value] as [number, number]));
+    for (const f of faders) f.value = value;
+  }
+
+  function faderAddresses(f: FaderDef): number[] | null {
+    return parseAddressList(f.addresses);
+  }
+
+  function moveFader(f: FaderDef, value: number) {
+    f.value = value;
+    const addresses = faderAddresses(f);
+    if (addresses) send(addresses.map((a) => [a, value] as [number, number]));
+  }
+
+  function addFader() {
+    // Start after the highest address already patched.
+    let last = 0;
+    for (const f of faders) for (const a of faderAddresses(f) ?? []) last = Math.max(last, a);
+    const id = nextFaderId++;
+    faders.push({ id, label: `Fader ${id}`, addresses: String(Math.min(512, last + 1)), value: 0 });
+  }
+
+  async function refreshDevices() {
+    [interfaces, serialPorts] = await Promise.all([
+      invoke<NetInterface[]>("list_interfaces"),
+      invoke<SerialDevice[]>("list_serial_ports"),
+    ]);
+    if (serialPort && !serialPorts.some((p) => p.port === serialPort)) serialPort = "";
+    if (nic && !interfaces.some((i) => i.ip === nic)) nic = "";
+  }
+
+  onMount(() => {
+    refreshDevices();
+    const timer = setInterval(async () => {
+      if (!running) return;
+      status = await invoke<OutputStatus | null>("output_status");
+    }, 400);
+    return () => clearInterval(timer);
+  });
+
+  let shownError = $derived(error ?? (running ? (status?.error ?? null) : null));
+</script>
+
+<div class="window">
+  <div class="strip">
+    <label class="field">
+      <span>Output</span>
+      <select bind:value={protocol}>
+        <option value="sacn">sACN (E1.31)</option>
+        <option value="artNet">Art-Net</option>
+        <option value="enttec">Enttec DMX USB Pro</option>
+      </select>
+    </label>
+
+    {#if protocol === "sacn"}
+      <label class="field">
+        <span>Universe</span>
+        <input type="number" min="1" max="63999" bind:value={sacnUniverse} style="width: 78px" />
+      </label>
+      <label class="field">
+        <span>Destination</span>
+        <input type="text" placeholder="Multicast" bind:value={sacnUnicast} class:invalid={!unicastValid} style="width: 120px" />
+      </label>
+      <label class="field">
+        <span>Priority</span>
+        <input type="number" min="0" max="200" bind:value={priority} style="width: 62px" />
+      </label>
+      <label class="field">
+        <span>Source name</span>
+        <input type="text" maxlength="63" bind:value={sourceName} style="width: 120px" />
+      </label>
+    {:else if protocol === "artNet"}
+      <label class="field">
+        <span>Universe <span class="hint">· {artnetParts(artnetAddress)}</span></span>
+        <input type="number" min="0" max="32767" bind:value={artnetAddress} style="width: 78px" />
+      </label>
+      <label class="field">
+        <span>Destination</span>
+        <input type="text" placeholder="Broadcast" bind:value={artnetUnicast} class:invalid={!unicastValid} style="width: 120px" />
+      </label>
+    {:else}
+      <label class="field">
+        <span>USB port</span>
+        <div class="row">
+          <select bind:value={serialPort} style="max-width: 230px">
+            <option value="">{serialPorts.length ? "Select a port…" : "No USB interface found"}</option>
+            {#each serialPorts as p (p.port)}
+              <option value={p.port}>{p.label} — {p.port}</option>
+            {/each}
+          </select>
+          <button onclick={refreshDevices} title="Refresh the list">↻</button>
+        </div>
+      </label>
+      <label class="field">
+        <span>Break (µs)</span>
+        <input type="number" min="96" max="1355" bind:value={breakUs} style="width: 70px" />
+      </label>
+      <label class="field">
+        <span>MAB (µs)</span>
+        <input type="number" min="11" max="1355" bind:value={mabUs} style="width: 70px" />
+      </label>
+    {/if}
+
+    {#if protocol !== "enttec"}
+      <label class="field">
+        <span>Network interface</span>
+        <div class="row">
+          <select bind:value={nic} style="max-width: 170px">
+            <option value="">Automatic</option>
+            {#each interfaces as i (i.ip)}
+              <option value={i.ip}>{i.name} — {i.ip}</option>
+            {/each}
+          </select>
+          <button onclick={refreshDevices} title="Refresh the list">↻</button>
+        </div>
+      </label>
+    {/if}
+
+    <label class="field">
+      <span>Rate (Hz)</span>
+      <input type="number" min="1" max={maxRate} bind:value={rateHz} style="width: 62px" />
+    </label>
+    <label class="field">
+      <span>Slots</span>
+      <input type="number" min="1" max="512" bind:value={slots} style="width: 62px" />
+    </label>
+
+    <div class="spacer"></div>
+
+    <div class="field">
+      <span>Mode</span>
+      <div class="segmented">
+        <button class:on={mode === "grid"} onclick={() => (mode = "grid")}>Grid</button>
+        <button class:on={mode === "faders"} onclick={() => (mode = "faders")}>Faders</button>
+      </div>
+    </div>
+
+    <button class="power" class:running onclick={() => (running ? stop() : start())}>
+      {running ? "Stop" : "Start sending"}
+    </button>
+  </div>
+
+  {#if shownError}
+    <div class="banner error">{shownError}</div>
+  {:else if running && problem}
+    <div class="banner warn">{problem} The previous settings stay in use.</div>
+  {:else if running && status?.conflict}
+    <div class="banner warn">
+      Another output window is sending to the same destination. Receivers will see two competing sources.
+    </div>
+  {/if}
+
+  <div class="body">
+    {#if mode === "grid"}
+      <aside>
+        <Dial bind:value={level} />
+        <label class="field">
+          <span>Value to send (0–255)</span>
+          <input
+            type="number"
+            min="0"
+            max="255"
+            value={level}
+            oninput={(e) => {
+              const n = Math.round(Number(e.currentTarget.value));
+              if (n >= 0 && n <= 255) level = n;
+            }}
+          />
+        </label>
+        <div class="row presets">
+          <button onclick={() => (level = 0)}>0</button>
+          <button onclick={() => (level = 128)}>50 %</button>
+          <button onclick={() => (level = 255)}>Full</button>
+        </div>
+        <p>Click a square, or drag across several, to send this value to those addresses.</p>
+        <button onclick={() => setAll(level)}>Set all 512 to {level}</button>
+        <button onclick={() => setAll(0)}>Clear all</button>
+      </aside>
+      <div class="main">
+        <DmxGrid
+          {values}
+          slotCount={inRange(slots, 1, 512) ? slots : 512}
+          onpick={(address) => send([[address, level]])}
+          onhover={(address) => (hovered = address)}
+        />
+      </div>
+    {:else}
+      <div class="main bank">
+        {#each faders as f (f.id)}
+          {@const addresses = faderAddresses(f)}
+          <div class="fader">
+            <input class="name" type="text" bind:value={f.label} aria-label="Fader name" />
+            <strong>{f.value}</strong>
+            <Fader label={f.label} bind:value={() => f.value, (v) => moveFader(f, v)} />
+            <label class="field">
+              <span>Addresses</span>
+              <input
+                type="text"
+                placeholder="1-4, 10"
+                bind:value={f.addresses}
+                class:invalid={!addresses}
+                onchange={() => moveFader(f, f.value)}
+              />
+            </label>
+            <button onclick={() => (faders = faders.filter((x) => x.id !== f.id))} title="Remove this fader">
+              Remove
+            </button>
+          </div>
+        {/each}
+        <button class="add" onclick={addFader}>+ Add fader</button>
+      </div>
+    {/if}
+  </div>
+
+  <footer>
+    <span class="dot" class:live={running && !shownError}></span>
+    {#if !running}
+      Stopped — nothing is being sent.
+    {:else if protocol === "enttec"}
+      Sending on {status?.destination ?? serialPort}
+      {#if status?.device}
+        · interface repeats frames at {status.device.rate} Hz · firmware {status.device.firmware} · serial {status.device.serial}
+      {/if}
+    {:else}
+      Sending to {status?.destination ?? "…"} · measured {status ? status.rate.fps.toFixed(1) : "–"} Hz ·
+      {status?.rate.frames ?? 0} frames
+    {/if}
+    <span class="spacer"></span>
+    {#if mode === "grid" && hovered !== null}
+      Address <strong>{hovered}</strong> = <strong>{values[hovered - 1]}</strong>
+    {/if}
+  </footer>
+</div>
+
+<style>
+  aside {
+    width: 200px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+  }
+
+  aside :global(svg) {
+    align-self: center;
+  }
+
+  aside p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .presets button {
+    flex: 1;
+  }
+
+  .main {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    padding: 10px;
+  }
+
+  .bank {
+    gap: 10px;
+    overflow-x: auto;
+    align-items: stretch;
+  }
+
+  .fader {
+    width: 104px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 8px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .fader input {
+    width: 100%;
+  }
+
+  .fader .name {
+    text-align: center;
+    background: transparent;
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  .fader .name:hover,
+  .fader .name:focus {
+    border-color: var(--border);
+    background: var(--panel-2);
+  }
+
+  .fader strong {
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fader button {
+    width: 100%;
+    color: var(--muted);
+  }
+
+  .add {
+    align-self: center;
+    flex: none;
+    height: 44px;
+  }
+
+  .power {
+    height: 28px;
+    min-width: 116px;
+    font-weight: 600;
+    background: #173a2a;
+    border-color: var(--ok);
+    color: var(--ok);
+  }
+
+  .power.running {
+    background: #3a1a1e;
+    border-color: var(--danger);
+    color: #ffb3b3;
+  }
+
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+
+  footer strong {
+    color: var(--text);
+  }
+
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--border);
+  }
+
+  .dot.live {
+    background: var(--ok);
+    box-shadow: 0 0 6px var(--ok);
+  }
+</style>
