@@ -1,0 +1,54 @@
+{
+  // Debugging needs the CodeLLDB extension (vadimcn.vscode-lldb).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "DMX Tester (development)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "-p", "dmx-tester", "--no-default-features"],
+        "filter": { "name": "dmx-tester", "kind": "bin" }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      // Starts the Vite dev server the debug build loads its windows from.
+      "preLaunchTask": "ui: dev server"
+    },
+    {
+      "name": "DMX Tester (release build)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["build", "-p", "dmx-tester", "--release", "--features", "tauri/custom-protocol"],
+        "filter": { "name": "dmx-tester", "kind": "bin" }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      // The release build embeds the built frontend.
+      "preLaunchTask": "ui: build"
+    },
+    {
+      "name": "Core tests (unit)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["test", "-p", "dmx-core", "--no-run", "--lib"],
+        "filter": { "name": "dmx_core", "kind": "lib" }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}/crates/dmx-core"
+    },
+    {
+      "name": "Core tests (loopback)",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": ["test", "-p", "dmx-core", "--no-run", "--test", "loopback"],
+        "filter": { "name": "loopback", "kind": "test" }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}/crates/dmx-core"
+    }
+  ]
+}
