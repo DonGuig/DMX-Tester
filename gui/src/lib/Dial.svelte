@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capture } from "./pointer";
   // Rotary dial for a value from 0 to 255. Drag up or down, scroll, or use
   // the arrow keys; hold Shift for finer drags and bigger key/scroll steps.
   interface Props {
@@ -33,7 +34,7 @@
   let drag: { y: number; value: number } | null = null;
 
   function pointerdown(e: PointerEvent) {
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    capture(e.currentTarget as Element, e);
     drag = { y: e.clientY, value };
   }
 

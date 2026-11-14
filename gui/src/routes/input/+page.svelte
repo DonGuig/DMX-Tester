@@ -422,7 +422,8 @@
 
   dl {
     display: grid;
-    grid-template-columns: auto 1fr;
+    /* Long labels wrap rather than squeezing the values. */
+    grid-template-columns: fit-content(55%) 1fr;
     gap: 4px 10px;
     margin: 0;
   }

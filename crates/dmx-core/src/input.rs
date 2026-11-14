@@ -405,7 +405,7 @@ impl InputSession {
                 details.push(detail("Protocol", "Art-Net"));
                 details.push(detail("Port-Address", port_address.to_string()));
                 details.push(detail(
-                    "Net / Sub-net / Universe",
+                    "Net / Sub / Uni",
                     format!("{net} / {sub} / {uni}"),
                 ));
             }
@@ -437,7 +437,8 @@ impl InputSession {
                         ..
                     } => {
                         details.push(detail("Source name", name.clone()));
-                        details.push(detail("Source address", addr.to_string()));
+                        details.push(detail("Source address", addr.ip().to_string()));
+                        details.push(detail("Source port", addr.port().to_string()));
                         details.push(detail("CID", sacn::cid_to_string(cid)));
                         details.push(detail("Priority", priority.to_string()));
                         details.push(detail("Sequence number", sequence.to_string()));
@@ -456,7 +457,8 @@ impl InputSession {
                         sequence,
                         physical,
                     } => {
-                        details.push(detail("Source address", addr.to_string()));
+                        details.push(detail("Source address", addr.ip().to_string()));
+                        details.push(detail("Source port", addr.port().to_string()));
                         details.push(detail(
                             "Sequence number",
                             if *sequence == 0 {

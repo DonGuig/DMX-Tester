@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capture } from "./pointer";
   // The 512-square universe view shared by input and output windows. Each
   // square shows its address and fills up as its value rises, the fill colour
   // going from light blue (low) to red (high).
@@ -79,7 +80,7 @@
       ctx.fillText(String(i + 1), x + 3, y + 3);
       ctx.fillStyle = present ? "#e3e8f0" : "#566072";
       ctx.fillText(String(i + 1), x + 2, y + 2);
-      if (l.cell >= 28 && present) {
+      if (l.cell >= 24 && present) {
         ctx.font = `600 ${size + 1}px system-ui, sans-serif`;
         ctx.textBaseline = "bottom";
         ctx.textAlign = "center";
@@ -139,7 +140,7 @@
     if (e.button !== 0) return;
     const address = addressAt(e);
     if (address === null) return;
-    canvas.setPointerCapture(e.pointerId);
+    capture(canvas, e);
     lastPicked = address;
     onpick?.(address, false);
   }

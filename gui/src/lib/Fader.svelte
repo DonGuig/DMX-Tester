@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capture } from "./pointer";
   // Vertical fader, 0 to 255. Drawn by hand so it behaves the same in every
   // system webview.
   interface Props {
@@ -21,7 +22,7 @@
   }
 
   function pointerdown(e: PointerEvent) {
-    track.setPointerCapture(e.pointerId);
+    capture(track, e);
     dragging = true;
     fromPointer(e);
   }
