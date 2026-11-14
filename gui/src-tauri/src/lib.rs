@@ -217,10 +217,43 @@ fn output_status(window: Window, state: State<'_, AppState>) -> Option<OutputSta
         .map(|s| s.status())
 }
 
+/// Test hook, debug builds only: when `DMX_TESTER_AUTOMATION` names a file,
+/// each line appended to it (`<window label><TAB><JavaScript>`) is run in
+/// that window. Lets the real app be driven without mouse access.
+#[cfg(debug_assertions)]
+fn start_automation(app: AppHandle) {
+    let Ok(path) = std::env::var("DMX_TESTER_AUTOMATION") else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let mut done = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            let Ok(script) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let lines: Vec<&str> = script.lines().collect();
+            for line in lines.iter().skip(done) {
+                if let Some((label, js)) = line.split_once('\t') {
+                    if let Some(window) = app.get_webview_window(label) {
+                        let _ = window.eval(js);
+                    }
+                }
+            }
+            done = lines.len();
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
+        .setup(|_app| {
+            #[cfg(debug_assertions)]
+            start_automation(_app.handle().clone());
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 window
