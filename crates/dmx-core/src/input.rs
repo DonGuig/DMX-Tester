@@ -24,7 +24,10 @@ const MAX_PENDING_HISTORY: usize = 4000;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum InputSource {
     #[serde(rename_all = "camelCase")]
-    Sacn { universe: u16, nic: Option<Ipv4Addr> },
+    Sacn {
+        universe: u16,
+        nic: Option<Ipv4Addr>,
+    },
     #[serde(rename_all = "camelCase")]
     ArtNet { port_address: u16 },
     #[serde(rename_all = "camelCase")]
@@ -108,7 +111,12 @@ impl Source {
 
     fn label(&self) -> String {
         match &self.meta {
-            SourceMeta::Sacn { addr, name, priority, .. } => {
+            SourceMeta::Sacn {
+                addr,
+                name,
+                priority,
+                ..
+            } => {
                 format!("{name} ({}, priority {priority})", addr.ip())
             }
             SourceMeta::ArtNet { addr, .. } => addr.ip().to_string(),
@@ -180,7 +188,10 @@ impl FrameSink for Shared {
         state.dirty = true;
         let id = source_id(&frame.source);
 
-        if let SourceMeta::Sacn { terminated: true, .. } = frame.source {
+        if let SourceMeta::Sacn {
+            terminated: true, ..
+        } = frame.source
+        {
             state.sources.remove(&id);
             return;
         }
@@ -242,7 +253,10 @@ impl FrameSink for Shared {
             state.held_slots = source.slot_count;
             if !state.watch.is_empty() && state.history.len() < MAX_PENDING_HISTORY {
                 let sample = HistorySample {
-                    t: frame.at.saturating_duration_since(self.opened).as_secs_f64(),
+                    t: frame
+                        .at
+                        .saturating_duration_since(self.opened)
+                        .as_secs_f64(),
                     v: state
                         .watch
                         .iter()
@@ -300,7 +314,11 @@ impl InputSession {
                 Feed::Enttec(hub.enttec(port)?.claim_input(*dmx_port, sink)?)
             }
         };
-        Ok(InputSession { source, shared, feed })
+        Ok(InputSession {
+            source,
+            shared,
+            feed,
+        })
     }
 
     pub fn source(&self) -> &InputSource {
@@ -386,7 +404,10 @@ impl InputSession {
                 let (net, sub, uni) = artnet::split_port_address(*port_address);
                 details.push(detail("Protocol", "Art-Net"));
                 details.push(detail("Port-Address", port_address.to_string()));
-                details.push(detail("Net / Sub-net / Universe", format!("{net} / {sub} / {uni}")));
+                details.push(detail(
+                    "Net / Sub-net / Universe",
+                    format!("{net} / {sub} / {uni}"),
+                ));
             }
             InputSource::Enttec { dmx_port, .. } => {
                 details.push(detail("Protocol", "DMX512 (USB interface)"));
@@ -449,7 +470,10 @@ impl InputSession {
                     SourceMeta::Enttec { .. } => {
                         details.push(detail("Receive queue overflows", s.overflows.to_string()));
                         details.push(detail("Receive overruns", s.overruns.to_string()));
-                        details.push(detail("Timing", "measured on the computer (USB adds jitter)"));
+                        details.push(detail(
+                            "Timing",
+                            "measured on the computer (USB adds jitter)",
+                        ));
                     }
                 }
                 if let Some(code) = s.last_alternate_start_code {
@@ -465,7 +489,10 @@ impl InputSession {
             None => (RateSnapshot::default(), 0, 0, 0),
         };
         if state.sources.len() > 1 {
-            details.push(detail("Sources on this universe", state.sources.len().to_string()));
+            details.push(detail(
+                "Sources on this universe",
+                state.sources.len().to_string(),
+            ));
         }
         if let (Some(info), None) = (&device, source) {
             // Widget timing settings are still worth showing without a signal.
@@ -483,7 +510,9 @@ impl InputSession {
             values: state.held.to_vec(),
             slot_count: state.held_slots,
             active: source.is_some(),
-            now: now.saturating_duration_since(self.shared.opened).as_secs_f64(),
+            now: now
+                .saturating_duration_since(self.shared.opened)
+                .as_secs_f64(),
             sources: sources.into_iter().map(|(_, info)| info).collect(),
             selected,
             rate,

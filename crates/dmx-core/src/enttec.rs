@@ -126,7 +126,9 @@ pub fn list_ports() -> Vec<SerialDevice> {
             let product = usb.product.clone().unwrap_or_else(|| "USB serial".into());
             let maker = usb.manufacturer.clone().unwrap_or_default();
             let likely_enttec = usb.vid == FTDI_VID
-                || format!("{maker} {product}").to_lowercase().contains("enttec")
+                || format!("{maker} {product}")
+                    .to_lowercase()
+                    .contains("enttec")
                 || product.to_lowercase().contains("dmx");
             let label = match &usb.serial_number {
                 Some(sn) => format!("{product} [{sn}]"),
@@ -366,7 +368,10 @@ impl EnttecDevice {
         info.rate = params[4];
         info.serial = if serial.len() >= 4 {
             // Four BCD bytes, least significant first.
-            format!("{:02x}{:02x}{:02x}{:02x}", serial[3], serial[2], serial[1], serial[0])
+            format!(
+                "{:02x}{:02x}{:02x}{:02x}",
+                serial[3], serial[2], serial[1], serial[0]
+            )
         } else {
             String::new()
         };
@@ -407,7 +412,10 @@ impl EnttecDevice {
                 "This DMX USB Pro is already {what} in another window. A standard Pro cannot send and receive at the same time."
             )
         } else {
-            format!("DMX port {} of this interface is already {what} in another window.", port + 1)
+            format!(
+                "DMX port {} of this interface is already {what} in another window.",
+                port + 1
+            )
         }
     }
 

@@ -26,10 +26,21 @@ fn sacn_target(universe: u16, priority: u8, name: &str) -> OutputTarget {
 #[test]
 fn sacn_loopback_carries_values_and_rate() {
     let hub = Hub::with_ports(45568, 46454);
-    let input = InputSession::open(&hub, InputSource::Sacn { universe: 7, nic: None }).unwrap();
+    let input = InputSession::open(
+        &hub,
+        InputSource::Sacn {
+            universe: 7,
+            nic: None,
+        },
+    )
+    .unwrap();
     let output = OutputSession::open(
         &hub,
-        OutputConfig { target: sacn_target(7, 100, "loopback test"), rate_hz: 40.0, slots: 512 },
+        OutputConfig {
+            target: sacn_target(7, 100, "loopback test"),
+            rate_hz: 40.0,
+            slots: 512,
+        },
         &ramp(),
     )
     .unwrap();
@@ -40,7 +51,11 @@ fn sacn_loopback_carries_values_and_rate() {
     assert_eq!(snap.values, ramp());
     assert_eq!(snap.slot_count, 512);
     assert_eq!(snap.sequence_errors, 0);
-    assert!((snap.rate.fps - 40.0).abs() < 3.0, "measured {} Hz", snap.rate.fps);
+    assert!(
+        (snap.rate.fps - 40.0).abs() < 3.0,
+        "measured {} Hz",
+        snap.rate.fps
+    );
     assert!(snap.details.iter().any(|d| d.value == "loopback test"));
     assert!((output.status().rate.fps - 40.0).abs() < 3.0);
 
@@ -62,17 +77,39 @@ fn sacn_loopback_carries_values_and_rate() {
 #[test]
 fn two_outputs_run_at_their_own_rates() {
     let hub = Hub::with_ports(45569, 46455);
-    let slow_in = InputSession::open(&hub, InputSource::Sacn { universe: 1, nic: None }).unwrap();
-    let fast_in = InputSession::open(&hub, InputSource::Sacn { universe: 2, nic: None }).unwrap();
+    let slow_in = InputSession::open(
+        &hub,
+        InputSource::Sacn {
+            universe: 1,
+            nic: None,
+        },
+    )
+    .unwrap();
+    let fast_in = InputSession::open(
+        &hub,
+        InputSource::Sacn {
+            universe: 2,
+            nic: None,
+        },
+    )
+    .unwrap();
     let _slow = OutputSession::open(
         &hub,
-        OutputConfig { target: sacn_target(1, 100, "slow"), rate_hz: 10.0, slots: 512 },
+        OutputConfig {
+            target: sacn_target(1, 100, "slow"),
+            rate_hz: 10.0,
+            slots: 512,
+        },
         &[],
     )
     .unwrap();
     let _fast = OutputSession::open(
         &hub,
-        OutputConfig { target: sacn_target(2, 100, "fast"), rate_hz: 44.0, slots: 512 },
+        OutputConfig {
+            target: sacn_target(2, 100, "fast"),
+            rate_hz: 44.0,
+            slots: 512,
+        },
         &[],
     )
     .unwrap();
@@ -80,23 +117,44 @@ fn two_outputs_run_at_their_own_rates() {
     std::thread::sleep(Duration::from_millis(2000));
     let slow = slow_in.snapshot().rate.fps;
     let fast = fast_in.snapshot().rate.fps;
-    assert!((slow - 10.0).abs() < 1.5, "slow output measured at {slow} Hz");
-    assert!((fast - 44.0).abs() < 3.0, "fast output measured at {fast} Hz");
+    assert!(
+        (slow - 10.0).abs() < 1.5,
+        "slow output measured at {slow} Hz"
+    );
+    assert!(
+        (fast - 44.0).abs() < 3.0,
+        "fast output measured at {fast} Hz"
+    );
 }
 
 #[test]
 fn sacn_highest_priority_source_is_displayed() {
     let hub = Hub::with_ports(45570, 46456);
-    let input = InputSession::open(&hub, InputSource::Sacn { universe: 3, nic: None }).unwrap();
+    let input = InputSession::open(
+        &hub,
+        InputSource::Sacn {
+            universe: 3,
+            nic: None,
+        },
+    )
+    .unwrap();
     let _low = OutputSession::open(
         &hub,
-        OutputConfig { target: sacn_target(3, 50, "low"), rate_hz: 30.0, slots: 512 },
+        OutputConfig {
+            target: sacn_target(3, 50, "low"),
+            rate_hz: 30.0,
+            slots: 512,
+        },
         &[10; 512],
     )
     .unwrap();
     let _high = OutputSession::open(
         &hub,
-        OutputConfig { target: sacn_target(3, 150, "high"), rate_hz: 30.0, slots: 512 },
+        OutputConfig {
+            target: sacn_target(3, 150, "high"),
+            rate_hz: 30.0,
+            slots: 512,
+        },
         &[20; 512],
     )
     .unwrap();
@@ -108,7 +166,13 @@ fn sacn_highest_priority_source_is_displayed() {
     assert!(_low.status().conflict && _high.status().conflict);
 
     // The user can still pick the other one.
-    let low_id = snap.sources.iter().find(|s| s.label.starts_with("low")).unwrap().id.clone();
+    let low_id = snap
+        .sources
+        .iter()
+        .find(|s| s.label.starts_with("low"))
+        .unwrap()
+        .id
+        .clone();
     input.select_source(Some(low_id));
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(input.snapshot().values[0], 10);
@@ -117,8 +181,20 @@ fn sacn_highest_priority_source_is_displayed() {
 #[test]
 fn artnet_loopback_and_history() {
     let hub = Hub::with_ports(45571, 46457);
-    let input = InputSession::open(&hub, InputSource::ArtNet { port_address: 0x0123 }).unwrap();
-    let other = InputSession::open(&hub, InputSource::ArtNet { port_address: 0x0124 }).unwrap();
+    let input = InputSession::open(
+        &hub,
+        InputSource::ArtNet {
+            port_address: 0x0123,
+        },
+    )
+    .unwrap();
+    let other = InputSession::open(
+        &hub,
+        InputSource::ArtNet {
+            port_address: 0x0124,
+        },
+    )
+    .unwrap();
     input.set_watch(vec![2, 512]);
     let output = OutputSession::open(
         &hub,
@@ -140,7 +216,11 @@ fn artnet_loopback_and_history() {
     assert!(snap.active);
     assert_eq!(snap.values, ramp());
     assert_eq!(snap.sequence_errors, 0);
-    assert!((snap.rate.fps - 25.0).abs() < 2.5, "measured {} Hz", snap.rate.fps);
+    assert!(
+        (snap.rate.fps - 25.0).abs() < 2.5,
+        "measured {} Hz",
+        snap.rate.fps
+    );
     assert!(snap.history.len() > 20);
     assert_eq!(snap.history[0].v, vec![1, 255]);
     // A different universe sees nothing.
@@ -152,5 +232,8 @@ fn artnet_loopback_and_history() {
     assert!(output.try_update(&config));
     std::thread::sleep(Duration::from_millis(2500));
     let fps = input.snapshot().rate.fps;
-    assert!((fps - 5.0).abs() < 1.0, "measured {fps} Hz after the change");
+    assert!(
+        (fps - 5.0).abs() < 1.0,
+        "measured {fps} Hz after the change"
+    );
 }

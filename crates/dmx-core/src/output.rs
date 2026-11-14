@@ -63,13 +63,31 @@ impl OutputTarget {
     fn same_route(&self, other: &OutputTarget) -> bool {
         match (self, other) {
             (
-                OutputTarget::Sacn { universe: u1, nic: n1, destination: d1, .. },
-                OutputTarget::Sacn { universe: u2, nic: n2, destination: d2, .. },
+                OutputTarget::Sacn {
+                    universe: u1,
+                    nic: n1,
+                    destination: d1,
+                    ..
+                },
+                OutputTarget::Sacn {
+                    universe: u2,
+                    nic: n2,
+                    destination: d2,
+                    ..
+                },
             ) => u1 == u2 && n1 == n2 && d1 == d2,
             (a @ OutputTarget::ArtNet { .. }, b @ OutputTarget::ArtNet { .. }) => a == b,
             (
-                OutputTarget::Enttec { port: p1, dmx_port: d1, .. },
-                OutputTarget::Enttec { port: p2, dmx_port: d2, .. },
+                OutputTarget::Enttec {
+                    port: p1,
+                    dmx_port: d1,
+                    ..
+                },
+                OutputTarget::Enttec {
+                    port: p2,
+                    dmx_port: d2,
+                    ..
+                },
             ) => p1 == p2 && d1 == d2,
             _ => false,
         }
@@ -128,7 +146,12 @@ enum Tx {
 impl Tx {
     fn open(hub: &Hub, target: &OutputTarget) -> Result<(Tx, String)> {
         match target {
-            OutputTarget::Sacn { universe, nic, destination, .. } => {
+            OutputTarget::Sacn {
+                universe,
+                nic,
+                destination,
+                ..
+            } => {
                 if !(1..=sacn::MAX_UNIVERSE).contains(universe) {
                     return Err(Error::msg("sACN universes go from 1 to 63999"));
                 }
@@ -146,7 +169,11 @@ impl Tx {
                     label,
                 ))
             }
-            OutputTarget::ArtNet { port_address, nic, destination } => {
+            OutputTarget::ArtNet {
+                port_address,
+                nic,
+                destination,
+            } => {
                 if *port_address > artnet::MAX_PORT_ADDRESS {
                     return Err(Error::msg("Art-Net Port-Addresses go from 0 to 32767"));
                 }
@@ -188,8 +215,19 @@ impl Tx {
     fn send(&mut self, config: &OutputConfig, slots: &[u8], shared: &Shared) -> Result<bool> {
         match (self, &config.target) {
             (
-                Tx::Sacn { socket, destination, cid, sequence },
-                OutputTarget::Sacn { universe, priority, source_name, preview, .. },
+                Tx::Sacn {
+                    socket,
+                    destination,
+                    cid,
+                    sequence,
+                },
+                OutputTarget::Sacn {
+                    universe,
+                    priority,
+                    source_name,
+                    preview,
+                    ..
+                },
             ) => {
                 let packet = sacn::encode(&sacn::DataPacket {
                     cid: *cid,
@@ -208,7 +246,14 @@ impl Tx {
                 socket.send_to(&packet, *destination)?;
                 Ok(true)
             }
-            (Tx::ArtNet { socket, destination, sequence }, OutputTarget::ArtNet { port_address, .. }) => {
+            (
+                Tx::ArtNet {
+                    socket,
+                    destination,
+                    sequence,
+                },
+                OutputTarget::ArtNet { port_address, .. },
+            ) => {
                 // Art-Net sequence numbers run 1..=255; 0 would disable them.
                 *sequence = if *sequence == 255 { 1 } else { *sequence + 1 };
                 let packet = artnet::encode(&artnet::ArtDmx {
@@ -221,15 +266,26 @@ impl Tx {
                 Ok(true)
             }
             (
-                Tx::Enttec { claim, applied, last, last_push },
-                OutputTarget::Enttec { break_time, mab_time, .. },
+                Tx::Enttec {
+                    claim,
+                    applied,
+                    last,
+                    last_push,
+                },
+                OutputTarget::Enttec {
+                    break_time,
+                    mab_time,
+                    ..
+                },
             ) => {
                 // The widget generates the DMX frames itself at the rate it is
                 // told; the computer only hands it new values.
                 let rate = (config.rate_hz.round() as u8).clamp(RATE_RANGE.0, RATE_RANGE.1);
                 let wanted = (*break_time, *mab_time, rate);
                 if *applied != Some(wanted) {
-                    claim.device().set_params(claim.port(), wanted.0, wanted.1, wanted.2)?;
+                    claim
+                        .device()
+                        .set_params(claim.port(), wanted.0, wanted.1, wanted.2)?;
                     *applied = Some(wanted);
                     *shared.device.lock().unwrap() = Some(claim.device().info());
                     *last_push = None;
@@ -243,14 +299,26 @@ impl Tx {
                 *last_push = Some(Instant::now());
                 Ok(true)
             }
-            _ => Err(Error::msg("output configuration does not match its destination")),
+            _ => Err(Error::msg(
+                "output configuration does not match its destination",
+            )),
         }
     }
 
     fn finish(&mut self, config: &OutputConfig) {
         if let (
-            Tx::Sacn { socket, destination, cid, sequence },
-            OutputTarget::Sacn { universe, priority, source_name, .. },
+            Tx::Sacn {
+                socket,
+                destination,
+                cid,
+                sequence,
+            },
+            OutputTarget::Sacn {
+                universe,
+                priority,
+                source_name,
+                ..
+            },
         ) = (self, &config.target)
         {
             // Tell receivers the stream ends, rather than letting them time out.
@@ -281,7 +349,11 @@ fn period_of(config: &OutputConfig) -> Duration {
         OutputTarget::Enttec { .. } => (RATE_RANGE.0 as f32, RATE_RANGE.1 as f32),
         _ => NET_RATE_RANGE,
     };
-    let rate = if config.rate_hz.is_finite() { config.rate_hz } else { max };
+    let rate = if config.rate_hz.is_finite() {
+        config.rate_hz
+    } else {
+        max
+    };
     Duration::from_secs_f32(1.0 / rate.clamp(min, max))
 }
 

@@ -155,7 +155,9 @@ impl Hub {
         let mut joined = Vec::new();
         match key {
             NetKey::Sacn(universe) => {
-                let socket = self.sacn_socket().map_err(|e| bind_error("sACN", self.0.sacn_port, e))?;
+                let socket = self
+                    .sacn_socket()
+                    .map_err(|e| bind_error("sACN", self.0.sacn_port, e))?;
                 let group = sacn::multicast_addr(universe);
                 let ifaces: Vec<Ipv4Addr> = match nic {
                     Some(ip) => vec![ip],
@@ -212,7 +214,13 @@ impl Hub {
     /// Records that an output sends to `key`; used to warn about two windows
     /// feeding the same universe.
     pub fn register_output(&self, key: String) -> OutputRegistration {
-        *self.0.outputs.lock().unwrap().entry(key.clone()).or_insert(0) += 1;
+        *self
+            .0
+            .outputs
+            .lock()
+            .unwrap()
+            .entry(key.clone())
+            .or_insert(0) += 1;
         OutputRegistration {
             hub: self.clone(),
             key,
@@ -220,7 +228,13 @@ impl Hub {
     }
 
     pub fn output_count(&self, key: &str) -> usize {
-        self.0.outputs.lock().unwrap().get(key).copied().unwrap_or(0)
+        self.0
+            .outputs
+            .lock()
+            .unwrap()
+            .get(key)
+            .copied()
+            .unwrap_or(0)
     }
 }
 
