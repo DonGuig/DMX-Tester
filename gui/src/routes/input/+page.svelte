@@ -14,7 +14,7 @@
   } from "$lib/ipc";
 
   // --- Source selection (top strip) ---
-  let protocol = $state<"sacn" | "artNet" | "enttec">("sacn");
+  let protocol = $state<"artNet" | "sacn" | "enttec">("artNet");
   let sacnUniverse = $state(1);
   let nic = $state(""); // "" listens on every interface
   let artnetAddress = $state(0);
@@ -149,8 +149,8 @@
     <label class="field">
       <span>Input</span>
       <select bind:value={protocol}>
-        <option value="sacn">sACN (E1.31)</option>
         <option value="artNet">Art-Net</option>
+        <option value="sacn">sACN (E1.31)</option>
         <option value="enttec">Enttec DMX USB Pro</option>
       </select>
     </label>

@@ -18,7 +18,7 @@
   } from "$lib/ipc";
 
   // --- Destination and technical settings (top strip) ---
-  let protocol = $state<"sacn" | "artNet" | "enttec">("sacn");
+  let protocol = $state<"artNet" | "sacn" | "enttec">("artNet");
   let nic = $state(""); // "" lets the system choose
   let sacnUniverse = $state(1);
   let sacnUnicast = $state("");
@@ -228,8 +228,8 @@
     <label class="field">
       <span>Output</span>
       <select bind:value={protocol}>
-        <option value="sacn">sACN (E1.31)</option>
         <option value="artNet">Art-Net</option>
+        <option value="sacn">sACN (E1.31)</option>
         <option value="enttec">Enttec DMX USB Pro</option>
       </select>
     </label>
