@@ -4,6 +4,8 @@
   import Dial from "$lib/Dial.svelte";
   import DmxGrid from "$lib/DmxGrid.svelte";
   import NewWindowMenu from "$lib/NewWindowMenu.svelte";
+  import SettingsPopover from "$lib/SettingsPopover.svelte";
+  import { tooltip } from "$lib/tooltip";
   import Fader from "$lib/Fader.svelte";
   import { parseAddressList } from "$lib/addresses";
   import {
@@ -29,8 +31,18 @@
   let artnetUnicast = $state("");
   let serialPort = $state("");
   let dmxPort = $state(0);
-  let breakUs = $state(181);
-  let mabUs = $state(21);
+  const DEFAULT_BREAK_US = 181;
+  const DEFAULT_MAB_US = 21;
+  let breakUs = $state(DEFAULT_BREAK_US);
+  const BREAK_HELP =
+    "Break: the low period that starts every DMX frame and tells receivers a new frame begins. " +
+    "DMX512 requires at least 92 µs; around 176 µs is common. " +
+    `Lengthen it if some fixtures miss frames or flicker. Range 96–1355 µs. (Default ${DEFAULT_BREAK_US} µs)`;
+  const MAB_HELP =
+    "Mark after break (MAB): the high period between the break and the first byte of the frame. " +
+    "DMX512 requires at least 12 µs. " +
+    `Lengthen it if some receivers fail to lock onto the signal. Range 11–1355 µs. (Default ${DEFAULT_MAB_US} µs)`;
+  let mabUs = $state(DEFAULT_MAB_US);
   let rateHz = $state(40);
   let slots = $state(512);
   let mode = $state<"grid" | "faders">("grid");
@@ -319,14 +331,19 @@
           <button onclick={refreshDevices} title="Refresh the list">↻</button>
         </div>
       </label>
-      <label class="field">
-        <span>Break (µs)</span>
-        <input type="number" min="96" max="1355" bind:value={breakUs} style="width: 70px" />
-      </label>
-      <label class="field">
-        <span>MAB (µs)</span>
-        <input type="number" min="11" max="1355" bind:value={mabUs} style="width: 70px" />
-      </label>
+      <div class="field">
+        <span>Timing</span>
+        <SettingsPopover label="Break and mark-after-break settings">
+          <label class="field">
+            <span class="explained" use:tooltip={BREAK_HELP}>Break (µs)</span>
+            <input type="number" min="96" max="1355" bind:value={breakUs} style="width: 80px" />
+          </label>
+          <label class="field">
+            <span class="explained" use:tooltip={MAB_HELP}>MAB (µs)</span>
+            <input type="number" min="11" max="1355" bind:value={mabUs} style="width: 80px" />
+          </label>
+        </SettingsPopover>
+      </div>
     {/if}
 
     {#if protocol !== "enttec"}
@@ -518,6 +535,13 @@
 
   .click-mode button {
     flex: 1;
+  }
+
+  /* Names that show an explanation on hover. */
+  .explained {
+    cursor: help;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
   }
 
   .presets button {

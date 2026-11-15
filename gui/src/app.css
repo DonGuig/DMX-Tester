@@ -190,3 +190,21 @@ button:hover {
 .u-legend {
   font-size: 11px;
 }
+
+/* Tooltips created by the `tooltip` action (src/lib/tooltip.ts). */
+.tooltip {
+  position: fixed;
+  z-index: 100;
+  max-width: 280px;
+  padding: 6px 9px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text);
+  background: #2b3242;
+  border: 1px solid #3a4354;
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  text-transform: none;
+  letter-spacing: normal;
+}
