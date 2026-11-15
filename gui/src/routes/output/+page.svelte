@@ -40,6 +40,9 @@
   // --- Values. This window is the source of truth; the backend mirrors it. ---
   let values = $state<number[]>(new Array(512).fill(0));
   let level = $state(255);
+  // Latch: a click sets the value and it stays. Momentary: the value is held
+  // only while the button is down.
+  let clickMode = $state<"latch" | "momentary">("latch");
   let hovered = $state<number | null>(null);
 
   interface FaderDef {
@@ -179,6 +182,44 @@
     else nudge();
   }
 
+  // Value a latch drag paints with, decided by the square where it started.
+  let paintValue = 0;
+  // Addresses held on by a momentary press.
+  const held = new Set<number>();
+
+  function pick(address: number, drag: boolean) {
+    if (clickMode === "momentary") {
+      held.add(address);
+      send([[address, level]]);
+      return;
+    }
+    if (!drag) {
+      // Clicking a square that already holds this value turns it off.
+      paintValue = level > 0 && values[address - 1] === level ? 0 : level;
+    }
+    send([[address, paintValue]]);
+  }
+
+  function release() {
+    if (held.size === 0) return;
+    const updates = [...held].map((a) => [a, 0] as [number, number]);
+    held.clear();
+    send(updates);
+  }
+
+  function setClickMode(next: "latch" | "momentary") {
+    if (next === clickMode) return;
+    clickMode = next;
+    // Latched values would stay on under momentary presses: start from zero.
+    if (next === "momentary" && values.some((v) => v > 0)) {
+      const updates = Array.from({ length: 512 }, (_, i) => [i + 1, 0] as [number, number]);
+      values.fill(0);
+      for (const f of faders) f.value = 0;
+      // No "not sending" flash here: this is a mode change, not a value edit.
+      if (running) invoke("output_set", { updates }).catch(() => {});
+    }
+  }
+
   function setAll(value: number) {
     send(Array.from({ length: 512 }, (_, i) => [i + 1, value] as [number, number]));
     for (const f of faders) f.value = value;
@@ -222,6 +263,8 @@
 
   let shownError = $derived(error ?? (running ? (status?.error ?? null) : null));
 </script>
+
+<svelte:window onpointerup={release} onpointercancel={release} onblur={release} />
 
 <div class="window">
   <div class="strip">
@@ -364,7 +407,22 @@
           <button onclick={() => (level = 128)}>50 %</button>
           <button onclick={() => (level = 255)}>Full</button>
         </div>
-        <p>Click a square, or drag across several, to send this value to those addresses.</p>
+        <div class="field">
+          <span>Click mode</span>
+          <div class="segmented click-mode">
+            <button class:on={clickMode === "latch"} onclick={() => setClickMode("latch")}>Latch</button>
+            <button class:on={clickMode === "momentary"} onclick={() => setClickMode("momentary")}>Momentary</button>
+          </div>
+        </div>
+        <p>
+          {#if clickMode === "latch"}
+            Click a square, or drag across several, to send this value. Clicking a square that already has this
+            value sets it back to 0.
+          {:else}
+            Squares get this value while the mouse button is held down, and go back to 0 when it is released.
+            Switching to Momentary sets every address to 0.
+          {/if}
+        </p>
         <button onclick={() => setAll(level)}>Set all 512 to {level}</button>
         <button onclick={() => setAll(0)}>Clear all</button>
       </aside>
@@ -372,7 +430,8 @@
         <DmxGrid
           {values}
           slotCount={inRange(slots, 1, 512) ? slots : 512}
-          onpick={(address) => send([[address, level]])}
+          onpick={pick}
+          onrelease={release}
           onhover={(address) => (hovered = address)}
         />
       </div>
@@ -452,6 +511,10 @@
     margin: 0;
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .click-mode button {
+    flex: 1;
   }
 
   .presets button {

@@ -13,6 +13,8 @@
     highlighted?: ReadonlySet<number> | null;
     /** Called with a 1-based address on click, and while dragging across squares. */
     onpick?: (address: number, drag: boolean) => void;
+    /** Called when the button that started a pick is released. */
+    onrelease?: () => void;
     onhover?: (address: number | null) => void;
   }
 
@@ -22,6 +24,7 @@
     dimmed = false,
     highlighted = null,
     onpick,
+    onrelease,
     onhover,
   }: Props = $props();
 
@@ -155,7 +158,9 @@
   }
 
   function pointerup() {
+    if (lastPicked === null) return;
     lastPicked = null;
+    onrelease?.();
   }
 
   onMount(() => {
