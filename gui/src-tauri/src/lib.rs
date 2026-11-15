@@ -13,7 +13,7 @@ use dmx_core::input::{InputSession, InputSnapshot, InputSource};
 use dmx_core::net::{self, NetInterface};
 use dmx_core::output::{OutputConfig, OutputSession, OutputStatus};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
 /// How often a window is sent fresh input data, at most.
 const PUMP_INTERVAL: Duration = Duration::from_millis(16);
@@ -43,6 +43,8 @@ struct AppState {
     outputs: Mutex<HashMap<String, OutputSession>>,
     input_windows: AtomicU32,
     output_windows: AtomicU32,
+    /// Label of the window destroyed most recently.
+    last_closed: Mutex<String>,
 }
 
 impl AppState {
@@ -60,7 +62,12 @@ fn text(e: impl std::fmt::Display) -> String {
 }
 
 #[tauri::command]
-async fn open_window(app: AppHandle, state: State<'_, AppState>, kind: String) -> Result<(), String> {
+async fn open_window(
+    app: AppHandle,
+    window: Window,
+    state: State<'_, AppState>,
+    kind: String,
+) -> Result<(), String> {
     let (counter, name, size) = match kind.as_str() {
         "input" => (&state.input_windows, "Input", (1180.0, 760.0)),
         "output" => (&state.output_windows, "Output", (1080.0, 760.0)),
@@ -73,6 +80,11 @@ async fn open_window(app: AppHandle, state: State<'_, AppState>, kind: String) -
         .min_inner_size(720.0, 480.0)
         .build()
         .map_err(text)?;
+    // The launcher has done its job once a first window is open. New windows
+    // can then be opened from the menu in any window's top strip.
+    if window.label() == LAUNCHER {
+        window.close().map_err(text)?;
+    }
     Ok(())
 }
 
@@ -256,9 +268,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
-                window
-                    .state::<AppState>()
-                    .close_window_sessions(window.label());
+                let state = window.state::<AppState>();
+                *state.last_closed.lock().unwrap() = window.label().to_string();
+                state.close_window_sessions(window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -275,6 +287,34 @@ pub fn run() {
             output_set,
             output_status,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running DMX Tester");
+        .build(tauri::generate_context!())
+        .expect("error while building DMX Tester")
+        .run(|app, event| {
+            // Sent without an exit code only when the last window has closed;
+            // quitting from the menu (Cmd+Q) does not go through here.
+            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+                // Closing the launcher itself still quits, otherwise there would
+                // be no way out on Windows and Linux.
+                if *app.state::<AppState>().last_closed.lock().unwrap() != LAUNCHER {
+                    api.prevent_exit();
+                    open_launcher(app);
+                }
+            }
+        });
+}
+
+const LAUNCHER: &str = "main";
+
+/// Shows the launcher again, as configured in tauri.conf.json.
+fn open_launcher(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LAUNCHER) {
+        let _ = window.set_focus();
+        return;
+    }
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == LAUNCHER) else {
+        return;
+    };
+    if let Err(e) = WebviewWindowBuilder::from_config(app, config).and_then(|b| b.build()) {
+        eprintln!("cannot reopen the launcher: {e}");
+    }
 }
