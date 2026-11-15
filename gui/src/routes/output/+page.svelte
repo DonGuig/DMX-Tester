@@ -61,10 +61,13 @@
   interface FaderDef {
     id: number;
     label: string;
+    /** Address list as typed. */
     addresses: string;
+    /** Addresses the fader drives: the last valid list that was typed. */
+    patched: number[];
     value: number;
   }
-  let faders = $state<FaderDef[]>([{ id: 1, label: "Fader 1", addresses: "1", value: 0 }]);
+  let faders = $state<FaderDef[]>([{ id: 1, label: "Fader 1", addresses: "1", patched: [1], value: 0 }]);
   let nextFaderId = 2;
 
   // --- Sending state ---
@@ -220,17 +223,28 @@
     send(updates);
   }
 
+  /** Sets every address and fader to 0, as part of a mode change. */
+  function zeroAll() {
+    for (const f of faders) f.value = 0;
+    if (!values.some((v) => v > 0)) return;
+    const updates = Array.from({ length: 512 }, (_, i) => [i + 1, 0] as [number, number]);
+    values.fill(0);
+    // No "not sending" flash here: this is a mode change, not a value edit.
+    if (running) invoke("output_set", { updates }).catch(() => {});
+  }
+
   function setClickMode(next: "latch" | "momentary") {
     if (next === clickMode) return;
     clickMode = next;
     // Latched values would stay on under momentary presses: start from zero.
-    if (next === "momentary" && values.some((v) => v > 0)) {
-      const updates = Array.from({ length: 512 }, (_, i) => [i + 1, 0] as [number, number]);
-      values.fill(0);
-      for (const f of faders) f.value = 0;
-      // No "not sending" flash here: this is a mode change, not a value edit.
-      if (running) invoke("output_set", { updates }).catch(() => {});
-    }
+    if (next === "momentary") zeroAll();
+  }
+
+  /** Switches between Grid and Faders, starting the new view from zero. */
+  function setMode(next: "grid" | "faders") {
+    if (next === mode) return;
+    mode = next;
+    zeroAll();
   }
 
   function setAll(value: number) {
@@ -244,16 +258,46 @@
 
   function moveFader(f: FaderDef, value: number) {
     f.value = value;
-    const addresses = faderAddresses(f);
-    if (addresses) send(addresses.map((a) => [a, value] as [number, number]));
+    send(f.patched.map((a) => [a, value] as [number, number]));
+  }
+
+  /**
+   * Gives addresses that a fader stopped driving the value of the faders
+   * still driving them (the highest one, as lighting consoles do), or 0 when
+   * no fader drives them any more.
+   */
+  function releaseAddresses(dropped: number[]) {
+    const updates: [number, number][] = [];
+    for (const a of dropped) {
+      const drivers = faders.filter((f) => f.patched.includes(a));
+      const value = drivers.length ? Math.max(...drivers.map((f) => f.value)) : 0;
+      if (values[a - 1] !== value) updates.push([a, value]);
+    }
+    if (updates.length) send(updates);
+  }
+
+  /** Applies a fader's address list once typing is done. */
+  function commitAddresses(f: FaderDef) {
+    const before = f.patched;
+    const parsed = faderAddresses(f);
+    // An invalid list keeps the previous one rather than unpatching everything.
+    if (parsed) f.patched = parsed;
+    releaseAddresses(before.filter((a) => !f.patched.includes(a)));
+    moveFader(f, f.value);
+  }
+
+  function removeFader(f: FaderDef) {
+    faders = faders.filter((x) => x.id !== f.id);
+    releaseAddresses(f.patched);
   }
 
   function addFader() {
     // Start after the highest address already patched.
     let last = 0;
-    for (const f of faders) for (const a of faderAddresses(f) ?? []) last = Math.max(last, a);
+    for (const f of faders) for (const a of f.patched) last = Math.max(last, a);
     const id = nextFaderId++;
-    faders.push({ id, label: `Fader ${id}`, addresses: String(Math.min(512, last + 1)), value: 0 });
+    const address = Math.min(512, last + 1);
+    faders.push({ id, label: `Fader ${id}`, addresses: String(address), patched: [address], value: 0 });
   }
 
   async function refreshDevices() {
@@ -375,8 +419,8 @@
     <div class="field">
       <span>Mode</span>
       <div class="segmented">
-        <button class:on={mode === "grid"} onclick={() => (mode = "grid")}>Grid</button>
-        <button class:on={mode === "faders"} onclick={() => (mode = "faders")}>Faders</button>
+        <button class:on={mode === "grid"} onclick={() => setMode("grid")}>Grid</button>
+        <button class:on={mode === "faders"} onclick={() => setMode("faders")}>Faders</button>
       </div>
     </div>
 
@@ -464,7 +508,7 @@
               <input class="name" type="text" bind:value={f.label} aria-label="Fader name" />
               <button
                 class="remove"
-                onclick={() => (faders = faders.filter((x) => x.id !== f.id))}
+                onclick={() => removeFader(f)}
                 aria-label="Remove this fader"
                 use:tooltip={"Remove this fader"}>×</button
               >
@@ -478,7 +522,7 @@
               use:tooltip={"Addresses this fader controls: one, a range or a list, such as 1-4, 10"}
               bind:value={f.addresses}
               class:invalid={!addresses}
-              onchange={() => moveFader(f, f.value)}
+              onchange={() => commitAddresses(f)}
             />
           </div>
         {/each}
