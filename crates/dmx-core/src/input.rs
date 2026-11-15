@@ -404,10 +404,7 @@ impl InputSession {
                 let (net, sub, uni) = artnet::split_port_address(*port_address);
                 details.push(detail("Protocol", "Art-Net"));
                 details.push(detail("Port-Address", port_address.to_string()));
-                details.push(detail(
-                    "Net / Sub / Uni",
-                    format!("{net} / {sub} / {uni}"),
-                ));
+                details.push(detail("Net / Sub / Uni", format!("{net} / {sub} / {uni}")));
             }
             InputSource::Enttec { dmx_port, .. } => {
                 details.push(detail("Protocol", "DMX512 (USB interface)"));
