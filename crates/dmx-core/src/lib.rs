@@ -8,6 +8,7 @@ pub mod net;
 pub mod output;
 pub mod sacn;
 pub mod stats;
+pub mod timing;
 
 /// Number of slots in a DMX universe.
 pub const UNIVERSE_SIZE: usize = 512;

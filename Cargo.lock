@@ -642,12 +642,15 @@ name = "dmx-core"
 version = "0.1.0"
 dependencies = [
  "if-addrs",
+ "libc",
  "serde",
  "serde_json",
  "serialport",
  "socket2 0.5.10",
  "thiserror 2.0.21",
+ "thread-priority",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3532,6 +3535,20 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "thread-priority"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cfe075d7053dae61ac5413a34ea7d4913b6e6207844fd726bdd858b37ff72bf5"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "libc",
+ "log",
+ "rustversion",
+ "winapi",
 ]
 
 [[package]]

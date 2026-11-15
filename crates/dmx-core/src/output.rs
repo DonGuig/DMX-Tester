@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::enttec::{EnttecInfo, OutputClaim, RATE_RANGE};
 use crate::hub::{Hub, OutputRegistration};
 use crate::stats::{FrameStats, RateSnapshot};
-use crate::{artnet, net, sacn, Error, Result, UNIVERSE_SIZE};
+use crate::{artnet, net, sacn, timing, Error, Result, UNIVERSE_SIZE};
 
 /// Frame rate limits for network outputs. DMX512 itself tops out at about
 /// 44 Hz for a full universe; going above is only useful to stress a receiver.
@@ -358,6 +358,8 @@ fn period_of(config: &OutputConfig) -> Duration {
 }
 
 fn run(shared: Arc<Shared>, mut tx: Tx) {
+    timing::boost_current_thread();
+    let mut clock = timing::Clock::default();
     let mut next = Instant::now();
     while shared.running.load(Ordering::Relaxed) {
         let config = shared.config.lock().unwrap().clone();
@@ -379,13 +381,7 @@ fn run(shared: Arc<Shared>, mut tx: Tx) {
         if next < now {
             next = now;
         }
-        while shared.running.load(Ordering::Relaxed) {
-            let left = next.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            std::thread::sleep(left.min(Duration::from_millis(50)));
-        }
+        clock.sleep_until(next, &shared.running);
     }
     let config = shared.config.lock().unwrap().clone();
     tx.finish(&config);

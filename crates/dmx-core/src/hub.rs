@@ -305,13 +305,13 @@ fn sinks_for(subs: &Subs, key: NetKey) -> Vec<Arc<dyn FrameSink>> {
 }
 
 fn sacn_rx_loop(socket: Arc<UdpSocket>, subs: Subs) {
+    crate::timing::boost_current_thread();
     let mut buf = [0u8; 1500];
     loop {
-        let Ok((len, addr)) = socket.recv_from(&mut buf) else {
+        let Ok((len, addr, at)) = net::recv_timestamped(&socket, &mut buf) else {
             std::thread::sleep(std::time::Duration::from_millis(10));
             continue;
         };
-        let at = Instant::now();
         let Ok(packet) = sacn::decode(&buf[..len]) else {
             continue;
         };
@@ -341,13 +341,13 @@ fn sacn_rx_loop(socket: Arc<UdpSocket>, subs: Subs) {
 }
 
 fn artnet_rx_loop(socket: Arc<UdpSocket>, subs: Subs) {
+    crate::timing::boost_current_thread();
     let mut buf = [0u8; 1500];
     loop {
-        let Ok((len, addr)) = socket.recv_from(&mut buf) else {
+        let Ok((len, addr, at)) = net::recv_timestamped(&socket, &mut buf) else {
             std::thread::sleep(std::time::Duration::from_millis(10));
             continue;
         };
-        let at = Instant::now();
         let Ok(packet) = artnet::decode(&buf[..len]) else {
             continue;
         };
