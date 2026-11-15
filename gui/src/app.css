@@ -1,4 +1,5 @@
 :root {
+  --strip-menu-width: 44px;
   --bg: #12151b;
   --panel: #1a1e26;
   --panel-2: #222835;
@@ -80,11 +81,13 @@ button:hover {
 }
 
 .strip {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px 14px;
-  padding: 8px 12px;
+  /* The left padding leaves room for the new-window button pinned there. */
+  padding: 8px 12px 8px calc(var(--strip-menu-width) + 12px);
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }

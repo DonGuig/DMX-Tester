@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import Dial from "$lib/Dial.svelte";
   import DmxGrid from "$lib/DmxGrid.svelte";
+  import NewWindowMenu from "$lib/NewWindowMenu.svelte";
   import Fader from "$lib/Fader.svelte";
   import { parseAddressList } from "$lib/addresses";
   import {
@@ -268,6 +269,8 @@
 
 <div class="window">
   <div class="strip">
+    <NewWindowMenu />
+
     <label class="field">
       <span>Output</span>
       <select bind:value={protocol}>

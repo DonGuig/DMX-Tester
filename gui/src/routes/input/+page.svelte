@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { Channel, invoke } from "@tauri-apps/api/core";
   import DmxGrid from "$lib/DmxGrid.svelte";
+  import NewWindowMenu from "$lib/NewWindowMenu.svelte";
   import HistoryPlot from "$lib/HistoryPlot.svelte";
   import { formatAddressList, parseAddressList } from "$lib/addresses";
   import {
@@ -146,6 +147,8 @@
 
 <div class="window">
   <div class="strip">
+    <NewWindowMenu />
+
     <label class="field">
       <span>Input</span>
       <select bind:value={protocol}>
