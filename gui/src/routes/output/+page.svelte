@@ -460,22 +460,26 @@
         {#each faders as f (f.id)}
           {@const addresses = faderAddresses(f)}
           <div class="fader">
-            <input class="name" type="text" bind:value={f.label} aria-label="Fader name" />
+            <div class="head">
+              <input class="name" type="text" bind:value={f.label} aria-label="Fader name" />
+              <button
+                class="remove"
+                onclick={() => (faders = faders.filter((x) => x.id !== f.id))}
+                aria-label="Remove this fader"
+                use:tooltip={"Remove this fader"}>×</button
+              >
+            </div>
             <strong>{f.value}</strong>
             <Fader label={f.label} bind:value={() => f.value, (v) => moveFader(f, v)} />
-            <label class="field">
-              <span>Addresses</span>
-              <input
-                type="text"
-                placeholder="1-4, 10"
-                bind:value={f.addresses}
-                class:invalid={!addresses}
-                onchange={() => moveFader(f, f.value)}
-              />
-            </label>
-            <button onclick={() => (faders = faders.filter((x) => x.id !== f.id))} title="Remove this fader">
-              Remove
-            </button>
+            <input
+              type="text"
+              placeholder="1-4, 10"
+              aria-label="Addresses"
+              use:tooltip={"Addresses this fader controls: one, a range or a list, such as 1-4, 10"}
+              bind:value={f.addresses}
+              class:invalid={!addresses}
+              onchange={() => moveFader(f, f.value)}
+            />
           </div>
         {/each}
         <button class="add" onclick={addFader}>+ Add fader</button>
@@ -555,30 +559,46 @@
     padding: 10px;
   }
 
+  /* Compact fader cards laid out in a grid that wraps, scrolling down when
+     there are more than fit. */
   .bank {
-    gap: 10px;
-    overflow-x: auto;
-    align-items: stretch;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 92px);
+    grid-auto-rows: 210px;
+    align-content: start;
+    gap: 8px;
+    overflow-y: auto;
   }
 
   .fader {
-    width: 104px;
-    flex: none;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
-    padding: 10px 8px;
+    gap: 4px;
+    min-height: 0;
+    padding: 6px;
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 6px;
   }
 
   .fader input {
     width: 100%;
+    height: 22px;
+    font-size: 11px;
+    padding: 2px 4px;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
   }
 
   .fader .name {
+    flex: 1;
+    min-width: 0;
     text-align: center;
     background: transparent;
     border-color: transparent;
@@ -591,20 +611,44 @@
     background: var(--panel-2);
   }
 
+  .remove {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    line-height: 1;
+    font-size: 14px;
+    color: var(--muted);
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .remove:hover {
+    color: var(--danger);
+    border-color: var(--border);
+  }
+
   .fader strong {
-    font-size: 18px;
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
 
-  .fader button {
-    width: 100%;
-    color: var(--muted);
+  .bank .fader :global(.track) {
+    min-height: 40px;
+    margin: 6px 0;
   }
 
   .add {
-    align-self: center;
-    flex: none;
-    height: 44px;
+    height: 100%;
+    border-style: dashed;
+    color: var(--muted);
+    background: transparent;
+    white-space: normal;
+  }
+
+  .add:hover {
+    color: var(--text);
+    border-color: var(--accent);
   }
 
   /* The one control that makes anything happen: solid and glowing while the
