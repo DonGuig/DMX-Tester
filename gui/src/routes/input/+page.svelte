@@ -75,6 +75,7 @@
   let span = $state(30);
   let paused = $state(false);
   let showGrid = $state(true);
+  let splitGraphs = $state(false);
   let plot = $state<ReturnType<typeof HistoryPlot> | null>(null);
 
   const EMPTY = new Array(512).fill(0);
@@ -266,6 +267,40 @@
     <div class="main">
       {#if mode === "history"}
         <div class="history-bar">
+          <div class="field">
+            <span>Graphs</span>
+            <div class="layout-toggle" role="radiogroup" aria-label="Graph layout">
+              <button
+                role="radio"
+                aria-checked={!splitGraphs}
+                class:on={!splitGraphs}
+                onclick={() => (splitGraphs = false)}
+                title="Every address on one shared graph"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+                  <path d="M3.5 10.5 6 7l2.5 2 4-4.5" />
+                  <path d="M3.5 6.5h3v3h3v-2h3" />
+                </svg>
+                All in one
+              </button>
+              <button
+                role="radio"
+                aria-checked={splitGraphs}
+                class:on={splitGraphs}
+                onclick={() => (splitGraphs = true)}
+                title="A separate graph for each address, stacked"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="1.5" y="1.5" width="13" height="5.5" rx="1.2" />
+                  <rect x="1.5" y="9" width="13" height="5.5" rx="1.2" />
+                  <path d="M3.5 5.5 6 3.5l2.5 1.2 4-1.7" />
+                  <path d="M3.5 12.5h3v-1.5h3v1h3" />
+                </svg>
+                One per address
+              </button>
+            </div>
+          </div>
           <label class="field grow">
             <span>Addresses to plot <span class="hint">· type a list such as 1-4, 10{showGrid ? ", or click squares below" : ""}</span></span>
             <input
@@ -291,7 +326,7 @@
         </div>
         <div class="plot-area">
           {#if watch.length}
-            <HistoryPlot bind:this={plot} addresses={watch} {span} {paused} />
+            <HistoryPlot bind:this={plot} addresses={watch} {span} {paused} split={splitGraphs} />
           {:else}
             <div class="empty">Select one or more addresses to plot their value over time.</div>
           {/if}
@@ -418,6 +453,52 @@
 
   .grow {
     flex: 1;
+  }
+
+  /* Graph layout switch: a pill with icons, so it reads as a view setting
+     rather than as one of the action buttons beside it. */
+  .layout-toggle {
+    display: flex;
+    height: 28px;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg);
+  }
+
+  .layout-toggle button {
+    height: 22px;
+    padding: 0 10px 0 8px;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .layout-toggle button:hover {
+    color: var(--text);
+  }
+
+  .layout-toggle button.on {
+    background: rgba(77, 163, 255, 0.18);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .layout-toggle svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .plot-area {
