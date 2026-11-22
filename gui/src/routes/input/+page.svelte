@@ -4,6 +4,7 @@
   import DmxGrid from "$lib/DmxGrid.svelte";
   import NewWindowMenu from "$lib/NewWindowMenu.svelte";
   import HistoryPlot from "$lib/HistoryPlot.svelte";
+  import { tooltip } from "$lib/tooltip";
   import { formatAddressList, parseAddressList } from "$lib/addresses";
   import {
     artnetParts,
@@ -13,6 +14,31 @@
     type NetInterface,
     type SerialDevice,
   } from "$lib/ipc";
+
+  // Explanations of the protocol-specific rows the backend sends, by label.
+  const DETAIL_HELP: Record<string, string> = {
+    Protocol: "How the DMX data reaches this computer.",
+    Universe: "The sACN universe number listened to (1–63999). Each universe carries one 512-slot DMX stream, sent to its own multicast group.",
+    "Port-Address": "The full 15-bit Art-Net universe number (0–32767), made of Net, Sub-Net and Universe.",
+    "Net / Sub / Uni": "The three parts of the Art-Net Port-Address: Net (0–127), Sub-Net (0–15) and Universe (0–15).",
+    Port: "The serial port the USB interface appears as on this computer.",
+    "DMX port": "Which DMX connector of the interface is read, on interfaces that have more than one.",
+    "Serial number": "Serial number reported by the interface, useful to tell several identical widgets apart.",
+    Firmware: "Firmware version reported by the interface.",
+    "Source name": "Name the sending device or software gives itself in its sACN packets.",
+    "Source address": "IP address of the device sending this universe.",
+    "Source port": "UDP port the packets were sent from.",
+    CID: "Component Identifier: a unique ID (UUID) of the sACN sender. It stays the same even if the sender's IP address changes.",
+    Priority: "sACN priority of this source (0–200, default 100). When several sources send the same universe, receivers follow the one with the highest priority.",
+    "Sequence number": "Counter the sender increments with each packet (0–255, wrapping). Receivers use it to detect lost or out-of-order packets. In Art-Net, 0 means the sender does not use it.",
+    Synchronisation: "Universe on which the sender sends sACN sync packets. When set, receivers hold new data until the sync packet arrives, so several universes change at exactly the same time.",
+    "Preview data": "Whether the sender flags this data as preview only, meant for visualisers rather than for driving actual fixtures.",
+    "Physical port": "The DMX input port of the Art-Net node this data originally came from, as reported by the sender (informational only).",
+    "Receive queue overflows": "Times the interface reported that its receive buffer overflowed, so frames were lost before reaching the computer.",
+    "Receive overruns": "Times the interface reported a receive overrun: a frame arrived before the previous one had been handled, so data was lost.",
+    Timing: "Frame timings are measured when data reaches the computer, not on the DMX line itself. USB transfer adds jitter, so the real line is usually steadier than shown.",
+    "Last alternate start code": "Start code of the most recent packet that did not carry ordinary levels (non-zero start code), such as 0xCC for RDM.",
+  };
 
   // --- Source selection (top strip) ---
   let protocol = $state<"artNet" | "sacn" | "enttec">("artNet");
@@ -284,30 +310,30 @@
 
       <div class="rate">
         <strong>{fmt(snap?.rate.fps, 1)}</strong>
-        <span>frames / s</span>
+        <span use:tooltip={"Frame rate: DMX frames received per second, measured over roughly the last second. A full 512-slot DMX512 universe tops out at about 44 frames per second."}>frames / s</span>
       </div>
 
       <dl>
-        <dt>Average rate</dt>
+        <dt><span use:tooltip={"Frames per second averaged since the first frame received (or the last statistics reset). The big number above is the rate over roughly the last second."}>Average rate</span></dt>
         <dd>{fmt(snap?.rate.fpsAvg, 2, " Hz")}</dd>
-        <dt>Frame period</dt>
+        <dt><span use:tooltip={"Time between the last two frames received. At 44 Hz (the DMX512 maximum for a full universe) this is about 22.7 ms."}>Frame period</span></dt>
         <dd>{fmt(snap?.rate.periodMs, 2, " ms")}</dd>
-        <dt>Period min / max</dt>
+        <dt><span use:tooltip={"Shortest and longest time seen between two consecutive frames since the first frame (or the last reset). A large maximum reveals dropouts or stalls."}>Period min / max</span></dt>
         <dd>{fmt(snap?.rate.periodMinMs, 1)} / {fmt(snap?.rate.periodMaxMs, 1, " ms")}</dd>
-        <dt>Jitter (std. dev.)</dt>
+        <dt><span use:tooltip={"How much the frame period varies, as its standard deviation over roughly the last second. Low jitter means a steady, regular sender."}>Jitter (std. dev.)</span></dt>
         <dd>{fmt(snap?.rate.jitterMs, 2, " ms")}</dd>
-        <dt>Last frame</dt>
+        <dt><span use:tooltip={"Time elapsed since the most recent frame arrived. It keeps growing when the signal stops."}>Last frame</span></dt>
         <dd>{age(snap?.rate.lastFrameAgeMs ?? null)}</dd>
-        <dt>Frames received</dt>
+        <dt><span use:tooltip={"Number of DMX frames (start code 0x00) received since the source appeared or the last reset."}>Frames received</span></dt>
         <dd>{snap?.rate.frames ?? 0}</dd>
-        <dt>Slots per frame</dt>
+        <dt><span use:tooltip={"Number of channel values carried in each frame, from 1 to 512. Senders may transmit fewer than 512 slots to refresh faster."}>Slots per frame</span></dt>
         <dd>{snap?.active ? snap.slotCount : "–"}</dd>
-        <dt>Start code</dt>
+        <dt><span use:tooltip={"First byte of a DMX frame, telling what the following data is. 0x00 is the null start code used for ordinary dimmer/channel levels."}>Start code</span></dt>
         <dd>{snap?.active ? "0x00" : "–"}</dd>
-        <dt>Other start codes</dt>
+        <dt><span use:tooltip={"Packets received with a non-zero start code, such as RDM (0xCC), text (0x17) or system information (0xCF) packets. They are counted but not shown as levels."}>Other start codes</span></dt>
         <dd>{snap?.alternateStartCodes ?? 0}</dd>
         {#if protocol !== "enttec"}
-          <dt>Sequence errors</dt>
+          <dt><span use:tooltip={"Packets that arrived out of order or after lost packets, detected from the sequence number each sACN / Art-Net packet carries. Should stay at 0 on a healthy network."}>Sequence errors</span></dt>
           <dd class:bad={!!snap?.sequenceErrors}>{snap?.sequenceErrors ?? 0}</dd>
         {/if}
       </dl>
@@ -316,7 +342,13 @@
 
       <dl class="details">
         {#each snap?.details ?? [] as d (d.label)}
-          <dt>{d.label}</dt>
+          <dt>
+            {#if DETAIL_HELP[d.label]}
+              <span use:tooltip={DETAIL_HELP[d.label]}>{d.label}</span>
+            {:else}
+              {d.label}
+            {/if}
+          </dt>
           <dd>{d.value}</dd>
         {/each}
       </dl>
