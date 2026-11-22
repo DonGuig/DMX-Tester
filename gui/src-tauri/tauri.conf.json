@@ -35,7 +35,18 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "signingIdentity": "-"
-    }
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0",
+      "dmg": {
+        "windowSize": {
+          "width": 560,
+          "height": 340
+        }
+      }
+    },
+    "category": "Utility",
+    "shortDescription": "DMX visualiser and tester",
+    "longDescription": "Visualise, send and troubleshoot DMX over Art-Net, sACN and Enttec DMX USB Pro interfaces.",
+    "copyright": "© 2026 Guillaume Couturier"
   }
 }

@@ -30,4 +30,7 @@ cd gui
 npm install
 npm run tauri dev          # run the app
 npm run tauri build        # build the installable app
+npm run bundle:mac         # macOS: universal (Apple silicon + Intel) .app and .dmg
 ```
+
+`bundle:mac` writes to `target/universal-apple-darwin/release/bundle/` (`macos/DMX Tester.app` and `dmg/`). It needs both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. The app is ad-hoc signed, not notarized. On another Mac, the first launch needs a right-click → Open, or System Settings → Privacy & Security → Open Anyway.
