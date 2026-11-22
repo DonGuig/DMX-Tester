@@ -3,7 +3,7 @@
   import { Channel, invoke } from "@tauri-apps/api/core";
   import DmxGrid from "$lib/DmxGrid.svelte";
   import NewWindowMenu from "$lib/NewWindowMenu.svelte";
-  import HistoryPlot from "$lib/HistoryPlot.svelte";
+  import HistoryPlot, { seriesColor } from "$lib/HistoryPlot.svelte";
   import { tooltip } from "$lib/tooltip";
   import { formatAddressList, parseAddressList } from "$lib/addresses";
   import {
@@ -79,6 +79,8 @@
 
   const EMPTY = new Array(512).fill(0);
   let watched = $derived(new Set(watch));
+  // Each watched square is outlined in the colour of its line in the plot.
+  let watchColors = $derived(new Map(watch.map((address, i) => [address, seriesColor(i)])));
   let watchTextValid = $derived(parseAddressList(watchText) !== null);
 
   let source = $derived.by<InputSource | null>(() => {
@@ -307,6 +309,7 @@
               slotCount={snap?.slotCount || 512}
               dimmed={!snap?.active}
               highlighted={watched}
+              highlightColors={watchColors}
               onpick={(address, drag) => !drag && toggleWatched(address)}
               onhover={(address) => (hovered = address)}
             />
@@ -318,6 +321,7 @@
           slotCount={snap?.slotCount || 512}
           dimmed={!snap?.active}
           highlighted={watched}
+          highlightColors={watchColors}
           onhover={(address) => (hovered = address)}
         />
       {/if}

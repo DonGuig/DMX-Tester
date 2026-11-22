@@ -11,6 +11,8 @@
     slotCount?: number;
     dimmed?: boolean;
     highlighted?: ReadonlySet<number> | null;
+    /** Outline colour of highlighted squares, by address (default yellow). */
+    highlightColors?: ReadonlyMap<number, string> | null;
     /** Called with a 1-based address on click, and while dragging across squares. */
     onpick?: (address: number, drag: boolean) => void;
     /** Called when the button that started a pick is released. */
@@ -23,6 +25,7 @@
     slotCount = 512,
     dimmed = false,
     highlighted = null,
+    highlightColors = null,
     onpick,
     onrelease,
     onhover,
@@ -94,7 +97,7 @@
       }
     }
     if (highlighted?.has(i + 1)) {
-      ctx.strokeStyle = "#ffd34d";
+      ctx.strokeStyle = highlightColors?.get(i + 1) ?? "#ffd34d";
       ctx.lineWidth = 2;
       ctx.strokeRect(x + 1, y + 1, s - 2, s - 2);
     }
@@ -106,7 +109,8 @@
     const dpr = window.devicePixelRatio || 1;
     const key = `${width}x${height}@${dpr}/${slotCount}`;
     const marks = highlighted; // redraw everything when the selection changes
-    const full = key !== paintedKey || marks !== paintedMarks;
+    const markColors = highlightColors;
+    const full = key !== paintedKey || marks !== paintedMarks || markColors !== paintedColors;
     if (key !== paintedKey) {
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -123,8 +127,10 @@
     }
     paintedKey = key;
     paintedMarks = marks;
+    paintedColors = markColors;
   });
   let paintedMarks: ReadonlySet<number> | null = null;
+  let paintedColors: ReadonlyMap<number, string> | null = null;
 
   function addressAt(e: PointerEvent): number | null {
     const l = layout;
