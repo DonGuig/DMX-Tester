@@ -74,6 +74,7 @@
   let watchGeneration = -1;
   let span = $state(30);
   let paused = $state(false);
+  let showGrid = $state(true);
   let plot = $state<ReturnType<typeof HistoryPlot> | null>(null);
 
   const EMPTY = new Array(512).fill(0);
@@ -264,7 +265,7 @@
       {#if mode === "history"}
         <div class="history-bar">
           <label class="field grow">
-            <span>Addresses to plot <span class="hint">· type a list such as 1-4, 10, or click squares below</span></span>
+            <span>Addresses to plot <span class="hint">· type a list such as 1-4, 10{showGrid ? ", or click squares below" : ""}</span></span>
             <input
               type="text"
               placeholder="1-4, 10"
@@ -293,16 +294,24 @@
             <div class="empty">Select one or more addresses to plot their value over time.</div>
           {/if}
         </div>
-        <div class="mini-grid">
-          <DmxGrid
-            values={snap?.values ?? EMPTY}
-            slotCount={snap?.slotCount || 512}
-            dimmed={!snap?.active}
-            highlighted={watched}
-            onpick={(address, drag) => !drag && toggleWatched(address)}
-            onhover={(address) => (hovered = address)}
-          />
+        <div class="grid-toggle">
+          <button onclick={() => ((showGrid = !showGrid), (hovered = null))} aria-expanded={showGrid}>
+            <span class="arrow">{showGrid ? "▾" : "▸"}</span>
+            {showGrid ? "Hide grid" : "Show grid"}
+          </button>
         </div>
+        {#if showGrid}
+          <div class="mini-grid">
+            <DmxGrid
+              values={snap?.values ?? EMPTY}
+              slotCount={snap?.slotCount || 512}
+              dimmed={!snap?.active}
+              highlighted={watched}
+              onpick={(address, drag) => !drag && toggleWatched(address)}
+              onhover={(address) => (hovered = address)}
+            />
+          </div>
+        {/if}
       {:else}
         <DmxGrid
           values={snap?.values ?? EMPTY}
@@ -415,6 +424,34 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 6px;
+  }
+
+  /* Thin row holding the collapse toggle of the address grid. */
+  .grid-toggle {
+    display: flex;
+    margin: -4px 0;
+  }
+
+  .grid-toggle button {
+    height: 27px;
+    padding: 0 6px 0 2px;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .grid-toggle button:hover {
+    color: var(--text);
+  }
+
+  .grid-toggle .arrow {
+    width: 10px;
+    text-align: center;
   }
 
   .mini-grid {
