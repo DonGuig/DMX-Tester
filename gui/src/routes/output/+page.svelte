@@ -504,26 +504,27 @@
         {#each faders as f (f.id)}
           {@const addresses = faderAddresses(f)}
           <div class="fader">
-            <div class="head">
-              <input class="name" type="text" bind:value={f.label} aria-label="Fader name" />
-              <button
-                class="remove"
-                onclick={() => removeFader(f)}
-                aria-label="Remove this fader"
-                use:tooltip={"Remove this fader"}>×</button
-              >
-            </div>
+            <button
+              class="remove"
+              onclick={() => removeFader(f)}
+              aria-label="Remove this fader"
+              use:tooltip={"Remove this fader"}>×</button
+            >
+            <input class="name" type="text" bind:value={f.label} aria-label="Fader name" />
             <strong>{f.value}</strong>
             <Fader label={f.label} bind:value={() => f.value, (v) => moveFader(f, v)} />
-            <input
-              type="text"
-              placeholder="1-4, 10"
-              aria-label="Addresses"
-              use:tooltip={"Addresses this fader controls: one, a range or a list, such as 1-4, 10"}
-              bind:value={f.addresses}
-              class:invalid={!addresses}
-              onchange={() => commitAddresses(f)}
-            />
+            <!-- The hidden copy of the text sizes the card to fit the whole list. -->
+            <div class="addresses" data-text={f.addresses || "1-4, 10"}>
+              <input
+                type="text"
+                placeholder="1-4, 10"
+                aria-label="Addresses"
+                use:tooltip={"Addresses this fader controls: one, a range or a list, such as 1-4, 10"}
+                bind:value={f.addresses}
+                class:invalid={!addresses}
+                onchange={() => commitAddresses(f)}
+              />
+            </div>
           </div>
         {/each}
         <button class="add" onclick={addFader}>+ Add fader</button>
@@ -606,12 +607,18 @@
   /* Compact fader cards laid out in a grid that wraps, scrolling down when
      there are more than fit. */
   .bank {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, 92px);
-    grid-auto-rows: 210px;
-    align-content: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
     gap: 8px;
     overflow-y: auto;
+  }
+
+  .fader,
+  .add {
+    width: min-content;
+    min-width: 58px;
+    height: 224px;
   }
 
   .fader {
@@ -620,7 +627,7 @@
     align-items: center;
     gap: 4px;
     min-height: 0;
-    padding: 6px;
+    padding: 4px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -630,19 +637,31 @@
     width: 100%;
     height: 22px;
     font-size: 11px;
-    padding: 2px 4px;
+    padding: 2px;
   }
 
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 2px;
+  /* The input and a hidden copy of its text share one grid cell, so the cell
+     (and the card) is as wide as the text. */
+  .addresses {
+    display: grid;
     width: 100%;
   }
 
+  .addresses input,
+  .addresses::after {
+    grid-area: 1 / 1;
+  }
+
+  .addresses::after {
+    content: attr(data-text);
+    visibility: hidden;
+    white-space: pre;
+    height: 0;
+    font-size: 11px;
+    padding: 0 3px; /* the input's padding and border */
+  }
+
   .fader .name {
-    flex: 1;
-    min-width: 0;
     text-align: center;
     background: transparent;
     border-color: transparent;
@@ -669,7 +688,7 @@
 
   .remove:hover {
     color: var(--danger);
-    border-color: var(--border);
+    border-color: var(--danger);
   }
 
   .fader strong {
@@ -678,12 +697,12 @@
   }
 
   .bank .fader :global(.track) {
+    width: 40px;
     min-height: 40px;
     margin: 6px 0;
   }
 
   .add {
-    height: 100%;
     border-style: dashed;
     color: var(--muted);
     background: transparent;
