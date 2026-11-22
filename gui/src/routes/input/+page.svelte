@@ -58,6 +58,16 @@
   let hovered = $state<number | null>(null);
   let chosenSource = $state(""); // "" picks automatically
 
+  // Statistics panel: while paused it keeps showing the snapshot taken at pause time.
+  let statsPaused = $state(false);
+  let frozen = $state.raw<InputSnapshot | null>(null);
+  let stats = $derived(statsPaused ? frozen : snap);
+
+  function toggleStatsPaused() {
+    frozen = snap;
+    statsPaused = !statsPaused;
+  }
+
   // --- History view ---
   let watch = $state.raw<number[]>([]);
   let watchText = $state("");
@@ -92,6 +102,7 @@
     snap = null;
     openError = null;
     chosenSource = "";
+    statsPaused = false; // frozen figures would belong to the previous source
     queue = queue.then(async () => {
       if (mine !== generation) return; // superseded while waiting
       try {
@@ -309,39 +320,48 @@
       </div>
 
       <div class="rate">
-        <strong>{fmt(snap?.rate.fps, 1)}</strong>
+        <strong>{fmt(stats?.rate.fps, 1)}</strong>
         <span use:tooltip={"Frame rate: DMX frames received per second, measured over roughly the last second. A full 512-slot DMX512 universe tops out at about 44 frames per second."}>frames / s</span>
       </div>
 
       <dl>
         <dt><span use:tooltip={"Frames per second averaged since the first frame received (or the last statistics reset). The big number above is the rate over roughly the last second."}>Average rate</span></dt>
-        <dd>{fmt(snap?.rate.fpsAvg, 2, " Hz")}</dd>
+        <dd>{fmt(stats?.rate.fpsAvg, 2, " Hz")}</dd>
         <dt><span use:tooltip={"Time between the last two frames received. At 44 Hz (the DMX512 maximum for a full universe) this is about 22.7 ms."}>Frame period</span></dt>
-        <dd>{fmt(snap?.rate.periodMs, 2, " ms")}</dd>
+        <dd>{fmt(stats?.rate.periodMs, 2, " ms")}</dd>
         <dt><span use:tooltip={"Shortest and longest time seen between two consecutive frames since the first frame (or the last reset). A large maximum reveals dropouts or stalls."}>Period min / max</span></dt>
-        <dd>{fmt(snap?.rate.periodMinMs, 1)} / {fmt(snap?.rate.periodMaxMs, 1, " ms")}</dd>
+        <dd>{fmt(stats?.rate.periodMinMs, 1)} / {fmt(stats?.rate.periodMaxMs, 1, " ms")}</dd>
         <dt><span use:tooltip={"How much the frame period varies, as its standard deviation over roughly the last second. Low jitter means a steady, regular sender."}>Jitter (std. dev.)</span></dt>
-        <dd>{fmt(snap?.rate.jitterMs, 2, " ms")}</dd>
+        <dd>{fmt(stats?.rate.jitterMs, 2, " ms")}</dd>
         <dt><span use:tooltip={"Time elapsed since the most recent frame arrived. It keeps growing when the signal stops."}>Last frame</span></dt>
-        <dd>{age(snap?.rate.lastFrameAgeMs ?? null)}</dd>
+        <dd>{age(stats?.rate.lastFrameAgeMs ?? null)}</dd>
         <dt><span use:tooltip={"Number of DMX frames (start code 0x00) received since the source appeared or the last reset."}>Frames received</span></dt>
-        <dd>{snap?.rate.frames ?? 0}</dd>
+        <dd>{stats?.rate.frames ?? 0}</dd>
         <dt><span use:tooltip={"Number of channel values carried in each frame, from 1 to 512. Senders may transmit fewer than 512 slots to refresh faster."}>Slots per frame</span></dt>
-        <dd>{snap?.active ? snap.slotCount : "–"}</dd>
+        <dd>{stats?.active ? stats.slotCount : "–"}</dd>
         <dt><span use:tooltip={"First byte of a DMX frame, telling what the following data is. 0x00 is the null start code used for ordinary dimmer/channel levels."}>Start code</span></dt>
-        <dd>{snap?.active ? "0x00" : "–"}</dd>
+        <dd>{stats?.active ? "0x00" : "–"}</dd>
         <dt><span use:tooltip={"Packets received with a non-zero start code, such as RDM (0xCC), text (0x17) or system information (0xCF) packets. They are counted but not shown as levels."}>Other start codes</span></dt>
-        <dd>{snap?.alternateStartCodes ?? 0}</dd>
+        <dd>{stats?.alternateStartCodes ?? 0}</dd>
         {#if protocol !== "enttec"}
           <dt><span use:tooltip={"Packets that arrived out of order or after lost packets, detected from the sequence number each sACN / Art-Net packet carries. Should stay at 0 on a healthy network."}>Sequence errors</span></dt>
-          <dd class:bad={!!snap?.sequenceErrors}>{snap?.sequenceErrors ?? 0}</dd>
+          <dd class:bad={!!stats?.sequenceErrors}>{stats?.sequenceErrors ?? 0}</dd>
         {/if}
       </dl>
 
-      <button class="reset" onclick={() => invoke("input_reset_stats")}>Reset statistics</button>
+      <div class="stats-actions">
+        <button onclick={() => invoke("input_reset_stats")}>Reset statistics</button>
+        <button
+          class="pause"
+          class:on={statsPaused}
+          onclick={toggleStatsPaused}
+          title={statsPaused ? "Resume live statistics" : "Freeze the statistics shown"}
+          aria-label={statsPaused ? "Resume statistics" : "Pause statistics"}
+        >{statsPaused ? "▶" : "❚❚"}</button>
+      </div>
 
       <dl class="details">
-        {#each snap?.details ?? [] as d (d.label)}
+        {#each stats?.details ?? [] as d (d.label)}
           <dt>
             {#if DETAIL_HELP[d.label]}
               <span use:tooltip={DETAIL_HELP[d.label]}>{d.label}</span>
@@ -484,8 +504,26 @@
     border-top: 1px solid var(--border);
   }
 
-  .reset {
-    align-self: flex-start;
+  .stats-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* 75 % of a regular button. */
+  .pause {
+    height: 21px;
+    min-width: 26px;
+    padding: 2px 7px;
+    font-size: 10px;
+    line-height: 1;
+  }
+
+  /* Highlighted while paused, so frozen figures are not mistaken for live ones. */
+  .pause.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #06121f;
   }
 
   .hover {
