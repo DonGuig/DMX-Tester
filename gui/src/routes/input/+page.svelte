@@ -48,6 +48,7 @@
   let serialPort = $state("");
   let dmxPort = $state(0);
   let mode = $state<"grid" | "history">("grid");
+  let showPanel = $state(true); // the statistics panel on the right
 
   let interfaces = $state<NetInterface[]>([]);
   let serialPorts = $state<SerialDevice[]>([]);
@@ -257,6 +258,21 @@
         <button class:on={mode === "history"} onclick={() => (mode = "history")}>History</button>
       </div>
     </div>
+
+    <button
+      class="panel-toggle"
+      class:on={showPanel}
+      onclick={() => ((showPanel = !showPanel), (hovered = null))}
+      aria-pressed={showPanel}
+      aria-label="Signal information panel"
+      title={showPanel ? "Hide the signal information panel" : "Show the signal information panel"}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+        <path d="M10 2.5v11" />
+        {#if showPanel}<rect class="fill" x="11" y="4" width="2.5" height="8" rx="0.5" />{/if}
+      </svg>
+    </button>
   </div>
 
   {#if error}
@@ -362,76 +378,78 @@
       {/if}
     </div>
 
-    <aside>
-      <div class="status" class:live={snap?.active}>
-        {snap?.active ? "Receiving" : source ? "No signal" : "Not configured"}
-      </div>
+    {#if showPanel}
+      <aside>
+        <div class="status" class:live={snap?.active}>
+          {snap?.active ? "Receiving" : source ? "No signal" : "Not configured"}
+        </div>
 
-      <div class="rate">
-        <strong>{fmt(stats?.rate.fps, 1)}</strong>
-        <span use:tooltip={"Frame rate: DMX frames received per second, measured over roughly the last second. A full 512-slot DMX512 universe tops out at about 44 frames per second."}>frames / s</span>
-      </div>
+        <div class="rate">
+          <strong>{fmt(stats?.rate.fps, 1)}</strong>
+          <span use:tooltip={"Frame rate: DMX frames received per second, measured over roughly the last second. A full 512-slot DMX512 universe tops out at about 44 frames per second."}>frames / s</span>
+        </div>
 
-      <dl>
-        <dt><span use:tooltip={"Frames per second averaged since the first frame received (or the last statistics reset). The big number above is the rate over roughly the last second."}>Average rate</span></dt>
-        <dd>{fmt(stats?.rate.fpsAvg, 2, " Hz")}</dd>
-        <dt><span use:tooltip={"Time between the last two frames received. At 44 Hz (the DMX512 maximum for a full universe) this is about 22.7 ms."}>Frame period</span></dt>
-        <dd>{fmt(stats?.rate.periodMs, 2, " ms")}</dd>
-        <dt><span use:tooltip={"Shortest and longest time seen between two consecutive frames since the first frame (or the last reset). A large maximum reveals dropouts or stalls."}>Period min / max</span></dt>
-        <dd>{fmt(stats?.rate.periodMinMs, 1)} / {fmt(stats?.rate.periodMaxMs, 1, " ms")}</dd>
-        <dt><span use:tooltip={"How much the frame period varies, as its standard deviation over roughly the last second. Low jitter means a steady, regular sender."}>Jitter (std. dev.)</span></dt>
-        <dd>{fmt(stats?.rate.jitterMs, 2, " ms")}</dd>
-        <dt><span use:tooltip={"Time elapsed since the most recent frame arrived. It keeps growing when the signal stops."}>Last frame</span></dt>
-        <dd>{age(stats?.rate.lastFrameAgeMs ?? null)}</dd>
-        <dt><span use:tooltip={"Number of DMX frames (start code 0x00) received since the source appeared or the last reset."}>Frames received</span></dt>
-        <dd>{stats?.rate.frames ?? 0}</dd>
-        <dt><span use:tooltip={"Number of channel values carried in each frame, from 1 to 512. Senders may transmit fewer than 512 slots to refresh faster."}>Slots per frame</span></dt>
-        <dd>{stats?.active ? stats.slotCount : "–"}</dd>
-        <dt><span use:tooltip={"First byte of a DMX frame, telling what the following data is. 0x00 is the null start code used for ordinary dimmer/channel levels."}>Start code</span></dt>
-        <dd>{stats?.active ? "0x00" : "–"}</dd>
-        <dt><span use:tooltip={"Packets received with a non-zero start code, such as RDM (0xCC), text (0x17) or system information (0xCF) packets. They are counted but not shown as levels."}>Other start codes</span></dt>
-        <dd>{stats?.alternateStartCodes ?? 0}</dd>
-        {#if protocol !== "enttec"}
-          <dt><span use:tooltip={"Packets that arrived out of order or after lost packets, detected from the sequence number each sACN / Art-Net packet carries. Should stay at 0 on a healthy network."}>Sequence errors</span></dt>
-          <dd class:bad={!!stats?.sequenceErrors}>{stats?.sequenceErrors ?? 0}</dd>
-        {/if}
-      </dl>
-
-      <div class="stats-actions">
-        <button onclick={() => invoke("input_reset_stats")}>Reset statistics</button>
-        <button
-          class="pause"
-          class:on={statsPaused}
-          onclick={toggleStatsPaused}
-          title={statsPaused ? "Resume live statistics" : "Freeze the statistics shown"}
-          aria-label={statsPaused ? "Resume statistics" : "Pause statistics"}
-        >{statsPaused ? "▶" : "❚❚"}</button>
-      </div>
-
-      <dl class="details">
-        {#each stats?.details ?? [] as d (d.label)}
-          <dt>
-            {#if DETAIL_HELP[d.label]}
-              <span use:tooltip={DETAIL_HELP[d.label]}>{d.label}</span>
-            {:else}
-              {d.label}
-            {/if}
-          </dt>
-          <dd>{d.value}</dd>
-        {/each}
-      </dl>
-
-      <div class="hover">
-        {#if hovered !== null}
-          Address <strong>{hovered}</strong>
-          {#if hoveredValue !== null}
-            = <strong>{hoveredValue}</strong> ({Math.round((hoveredValue / 255) * 100)} %)
+        <dl>
+          <dt><span use:tooltip={"Frames per second averaged since the first frame received (or the last statistics reset). The big number above is the rate over roughly the last second."}>Average rate</span></dt>
+          <dd>{fmt(stats?.rate.fpsAvg, 2, " Hz")}</dd>
+          <dt><span use:tooltip={"Time between the last two frames received. At 44 Hz (the DMX512 maximum for a full universe) this is about 22.7 ms."}>Frame period</span></dt>
+          <dd>{fmt(stats?.rate.periodMs, 2, " ms")}</dd>
+          <dt><span use:tooltip={"Shortest and longest time seen between two consecutive frames since the first frame (or the last reset). A large maximum reveals dropouts or stalls."}>Period min / max</span></dt>
+          <dd>{fmt(stats?.rate.periodMinMs, 1)} / {fmt(stats?.rate.periodMaxMs, 1, " ms")}</dd>
+          <dt><span use:tooltip={"How much the frame period varies, as its standard deviation over roughly the last second. Low jitter means a steady, regular sender."}>Jitter (std. dev.)</span></dt>
+          <dd>{fmt(stats?.rate.jitterMs, 2, " ms")}</dd>
+          <dt><span use:tooltip={"Time elapsed since the most recent frame arrived. It keeps growing when the signal stops."}>Last frame</span></dt>
+          <dd>{age(stats?.rate.lastFrameAgeMs ?? null)}</dd>
+          <dt><span use:tooltip={"Number of DMX frames (start code 0x00) received since the source appeared or the last reset."}>Frames received</span></dt>
+          <dd>{stats?.rate.frames ?? 0}</dd>
+          <dt><span use:tooltip={"Number of channel values carried in each frame, from 1 to 512. Senders may transmit fewer than 512 slots to refresh faster."}>Slots per frame</span></dt>
+          <dd>{stats?.active ? stats.slotCount : "–"}</dd>
+          <dt><span use:tooltip={"First byte of a DMX frame, telling what the following data is. 0x00 is the null start code used for ordinary dimmer/channel levels."}>Start code</span></dt>
+          <dd>{stats?.active ? "0x00" : "–"}</dd>
+          <dt><span use:tooltip={"Packets received with a non-zero start code, such as RDM (0xCC), text (0x17) or system information (0xCF) packets. They are counted but not shown as levels."}>Other start codes</span></dt>
+          <dd>{stats?.alternateStartCodes ?? 0}</dd>
+          {#if protocol !== "enttec"}
+            <dt><span use:tooltip={"Packets that arrived out of order or after lost packets, detected from the sequence number each sACN / Art-Net packet carries. Should stay at 0 on a healthy network."}>Sequence errors</span></dt>
+            <dd class:bad={!!stats?.sequenceErrors}>{stats?.sequenceErrors ?? 0}</dd>
           {/if}
-        {:else}
-          Hover a square for its value
-        {/if}
-      </div>
-    </aside>
+        </dl>
+
+        <div class="stats-actions">
+          <button onclick={() => invoke("input_reset_stats")}>Reset statistics</button>
+          <button
+            class="pause"
+            class:on={statsPaused}
+            onclick={toggleStatsPaused}
+            title={statsPaused ? "Resume live statistics" : "Freeze the statistics shown"}
+            aria-label={statsPaused ? "Resume statistics" : "Pause statistics"}
+          >{statsPaused ? "▶" : "❚❚"}</button>
+        </div>
+
+        <dl class="details">
+          {#each stats?.details ?? [] as d (d.label)}
+            <dt>
+              {#if DETAIL_HELP[d.label]}
+                <span use:tooltip={DETAIL_HELP[d.label]}>{d.label}</span>
+              {:else}
+                {d.label}
+              {/if}
+            </dt>
+            <dd>{d.value}</dd>
+          {/each}
+        </dl>
+
+        <div class="hover">
+          {#if hovered !== null}
+            Address <strong>{hovered}</strong>
+            {#if hoveredValue !== null}
+              = <strong>{hoveredValue}</strong> ({Math.round((hoveredValue / 255) * 100)} %)
+            {/if}
+          {:else}
+            Hover a square for its value
+          {/if}
+        </div>
+      </aside>
+    {/if}
   </div>
 </div>
 
@@ -548,6 +566,36 @@
   .empty {
     margin: auto;
     color: var(--muted);
+  }
+
+  /* Icon-only toggle for the statistics panel, at the right end of the strip. */
+  .panel-toggle {
+    width: 28px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+  }
+
+  .panel-toggle:hover,
+  .panel-toggle.on {
+    color: var(--text);
+  }
+
+  .panel-toggle svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+  }
+
+  .panel-toggle .fill {
+    fill: currentColor;
+    stroke: none;
+    opacity: 0.45;
   }
 
   aside {
