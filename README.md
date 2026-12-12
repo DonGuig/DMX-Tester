@@ -1,6 +1,6 @@
 # DMX-Tester
 
-DMX-Tester is simple app with the goal to visualize, test and troubleshoot DMX installations. It works on Mac, Windows and Linux and can communicate in ArtNet, sACN and use DMX USB interfaces such as the Enttec DMX USB Pro.
+DMX-Tester is simple app with the goal to visualize, test and troubleshoot DMX installations. It works on Mac, Windows and Linux and can communicate in ArtNet, sACN and use DMX USB interfaces such as the Enttec DMX USB Pro, DMXking ultraDMX or Open DMX USB.
 
 It has two windows, one for sending, the other for receiving. Each window can use its own DMX interface/network. You can open several windows at the same time.
 ## Status
@@ -9,10 +9,15 @@ It has two windows, one for sending, the other for receiving. Each window can us
 |---|---|
 | sACN (E1.31) input and output, multicast or unicast | Working, tested by loopback |
 | Art-Net input and output, broadcast or unicast | Working, tested by loopback |
-| Enttec DMX USB Pro input and output | Implemented, not yet tried on hardware |
-| Enttec DMX USB Pro Mk2, port 1 | Same messages as the standard Pro |
+| Enttec DMX USB Pro input and output | Working, tested on hardware |
+| Enttec DMX USB Pro Mk2, port 1 | Same messages as the standard Pro; untested |
 | Enttec DMX USB Pro Mk2, port 2 | Not implemented: needs an API key issued by Enttec, and the message labels that go with that key |
+| DMXking ultraDMX Micro and other "Pro compatible" interfaces | Handled as a standard Pro; untested |
+| DMXking ultraDMX Pro / ultraDMX2 PRO | Recognised from the model it reports; output on port A or B, input on port A; untested. Stopping an output sends zeros, since its outputs may keep repeating the last frame |
+| Enttec Open DMX USB and FTDI clones (output only) | Implemented from the published behaviour; the computer times each frame, so break and MAB come out somewhat longer than set; untested |
 | Windows and Linux builds | Not yet built or tested |
+
+Interfaces marked untested are implemented from their published protocols (and the Open Lighting Architecture's drivers) but have not been tried on hardware. Reports of what works or not are welcome.
 
 ## Layout
 

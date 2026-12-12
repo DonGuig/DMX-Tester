@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::enttec::{EnttecInfo, OutputClaim, RATE_RANGE};
 use crate::hub::{Hub, OutputRegistration};
+use crate::opendmx::OpenDmxPort;
 use crate::stats::{FrameStats, RateSnapshot};
 use crate::{artnet, net, sacn, timing, Error, Result, UNIVERSE_SIZE};
 
@@ -47,6 +48,13 @@ pub enum OutputTarget {
         /// In units of 10.67 µs.
         mab_time: u8,
     },
+    /// Enttec Open DMX USB and other FTDI interfaces without a processor.
+    #[serde(rename_all = "camelCase")]
+    OpenDmx {
+        port: String,
+        break_us: u16,
+        mab_us: u16,
+    },
 }
 
 impl OutputTarget {
@@ -56,6 +64,7 @@ impl OutputTarget {
             OutputTarget::Sacn { universe, .. } => format!("sacn:{universe}"),
             OutputTarget::ArtNet { port_address, .. } => format!("artnet:{port_address}"),
             OutputTarget::Enttec { port, dmx_port, .. } => format!("enttec:{port}:{dmx_port}"),
+            OutputTarget::OpenDmx { port, .. } => format!("opendmx:{port}"),
         }
     }
 
@@ -89,6 +98,9 @@ impl OutputTarget {
                     ..
                 },
             ) => p1 == p2 && d1 == d2,
+            (OutputTarget::OpenDmx { port: p1, .. }, OutputTarget::OpenDmx { port: p2, .. }) => {
+                p1 == p2
+            }
             _ => false,
         }
     }
@@ -140,6 +152,9 @@ enum Tx {
         applied: Option<(u8, u8, u8)>,
         last: Vec<u8>,
         last_push: Option<Instant>,
+    },
+    OpenDmx {
+        port: OpenDmxPort,
     },
 }
 
@@ -208,6 +223,12 @@ impl Tx {
                     label,
                 ))
             }
+            OutputTarget::OpenDmx { port, .. } => Ok((
+                Tx::OpenDmx {
+                    port: OpenDmxPort::open(port)?,
+                },
+                port.clone(),
+            )),
         }
     }
 
@@ -299,6 +320,16 @@ impl Tx {
                 *last_push = Some(Instant::now());
                 Ok(true)
             }
+            (
+                Tx::OpenDmx { port },
+                OutputTarget::OpenDmx {
+                    break_us, mab_us, ..
+                },
+            ) => {
+                // The computer makes every frame; this returns once it is out.
+                port.send_frame(0, slots, *break_us, *mab_us, &shared.running)?;
+                Ok(true)
+            }
             _ => Err(Error::msg(
                 "output configuration does not match its destination",
             )),
@@ -346,7 +377,9 @@ impl Tx {
 
 fn period_of(config: &OutputConfig) -> Duration {
     let (min, max) = match config.target {
-        OutputTarget::Enttec { .. } => (RATE_RANGE.0 as f32, RATE_RANGE.1 as f32),
+        OutputTarget::Enttec { .. } | OutputTarget::OpenDmx { .. } => {
+            (RATE_RANGE.0 as f32, RATE_RANGE.1 as f32)
+        }
         _ => NET_RATE_RANGE,
     };
     let rate = if config.rate_hz.is_finite() {

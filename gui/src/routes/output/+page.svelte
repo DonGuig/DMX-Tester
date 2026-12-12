@@ -16,12 +16,13 @@
     type NetInterface,
     type OutputConfig,
     type OutputStatus,
+    type EnttecInfo,
     type OutputTarget,
     type SerialDevice,
   } from "$lib/ipc";
 
   // --- Destination and technical settings (top strip) ---
-  let protocol = $state<"artNet" | "sacn" | "enttec">("artNet");
+  let protocol = $state<"artNet" | "sacn" | "enttec" | "openDmx">("artNet");
   let nic = $state(""); // "" lets the system choose
   let sacnUniverse = $state(1);
   let sacnUnicast = $state("");
@@ -34,14 +35,18 @@
   const DEFAULT_BREAK_US = 181;
   const DEFAULT_MAB_US = 21;
   let breakUs = $state(DEFAULT_BREAK_US);
+  const OPEN_DMX_NOTE =
+    " With an Open DMX USB the computer times the signal itself, so the actual time comes out longer than set, by up to about a millisecond.";
   const BREAK_HELP =
     "Break: the low period that starts every DMX frame and tells receivers a new frame begins. " +
     "DMX512 requires at least 92 µs; around 176 µs is common. " +
-    `Lengthen it if some fixtures miss frames or flicker. Range 96–1355 µs. (Default ${DEFAULT_BREAK_US} µs)`;
+    `Lengthen it if some fixtures miss frames or flicker. Range 96–1355 µs. (Default ${DEFAULT_BREAK_US} µs)` +
+    OPEN_DMX_NOTE;
   const MAB_HELP =
     "Mark after break (MAB): the high period between the break and the first byte of the frame. " +
     "DMX512 requires at least 12 µs. " +
-    `Lengthen it if some receivers fail to lock onto the signal. Range 11–1355 µs. (Default ${DEFAULT_MAB_US} µs)`;
+    `Lengthen it if some receivers fail to lock onto the signal. Range 11–1355 µs. (Default ${DEFAULT_MAB_US} µs)` +
+    OPEN_DMX_NOTE;
   let mabUs = $state(DEFAULT_MAB_US);
   let rateHz = $state(40);
   let slots = $state(512);
@@ -49,6 +54,8 @@
 
   let interfaces = $state<NetInterface[]>([]);
   let serialPorts = $state<SerialDevice[]>([]);
+  // The DMX USB Pro (or compatible) on the selected port, once identified.
+  let usbInfo = $state.raw<EnttecInfo | null>(null);
 
   // --- Values. This window is the source of truth; the backend mirrors it. ---
   let values = $state<number[]>(new Array(512).fill(0));
@@ -88,7 +95,8 @@
     });
   }
 
-  let maxRate = $derived(protocol === "enttec" ? 40 : 100);
+  let isUsb = $derived(protocol === "enttec" || protocol === "openDmx");
+  let maxRate = $derived(isUsb ? 40 : 100);
   let unicast = $derived(protocol === "sacn" ? sacnUnicast.trim() : artnetUnicast.trim());
   let unicastValid = $derived(unicast === "" || isIpv4(unicast));
 
@@ -106,7 +114,7 @@
       if (!(breakUs >= 96 && breakUs <= 1355)) return "The break must be between 96 and 1355 µs.";
       if (!(mabUs >= 11 && mabUs <= 1355)) return "The mark after break must be between 11 and 1355 µs.";
     }
-    if (protocol !== "enttec" && !unicastValid) return "The destination is not a valid IPv4 address.";
+    if (!isUsb && !unicastValid) return "The destination is not a valid IPv4 address.";
     return null;
   });
 
@@ -125,6 +133,8 @@
       };
     } else if (protocol === "artNet") {
       target = { type: "artNet", portAddress: artnetAddress, nic: nic || null, destination: unicast || null };
+    } else if (protocol === "openDmx") {
+      target = { type: "openDmx", port: serialPort, breakUs: Math.round(breakUs), mabUs: Math.round(mabUs) };
     } else {
       target = {
         type: "enttec",
@@ -300,6 +310,22 @@
     faders.push({ id, label: `Fader ${id}`, addresses: String(address), patched: [address], value: 0 });
   }
 
+  // Identifies the interface, to offer its DMX ports when it has several.
+  $effect(() => {
+    const port = protocol === "enttec" ? serialPort : "";
+    usbInfo = null;
+    if (!port) return;
+    let current = true;
+    invoke<EnttecInfo>("usb_device_info", { port })
+      .then((info) => {
+        if (!current) return;
+        usbInfo = info;
+        if (dmxPort >= info.dmxPorts) dmxPort = 0;
+      })
+      .catch(() => {}); // Start sending reports the problem
+    return () => (current = false);
+  });
+
   async function refreshDevices() {
     [interfaces, serialPorts] = await Promise.all([
       invoke<NetInterface[]>("list_interfaces"),
@@ -332,7 +358,8 @@
       <select bind:value={protocol}>
         <option value="artNet">Art-Net</option>
         <option value="sacn">sACN (E1.31)</option>
-        <option value="enttec">Enttec DMX USB Pro</option>
+        <option value="enttec">DMX USB Pro & compatible</option>
+        <option value="openDmx">Open DMX USB (untested)</option>
       </select>
     </label>
 
@@ -375,6 +402,16 @@
           <button onclick={refreshDevices} title="Refresh the list">↻</button>
         </div>
       </label>
+      {#if protocol === "enttec" && usbInfo && usbInfo.dmxPorts > 1}
+        <label class="field">
+          <span>DMX port</span>
+          <select bind:value={dmxPort}>
+            {#each Array.from({ length: usbInfo.dmxPorts }, (_, i) => i) as i (i)}
+              <option value={i}>{String.fromCharCode(65 + i)}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <div class="field">
         <span>Timing</span>
         <SettingsPopover label="Break and mark-after-break settings">
@@ -390,7 +427,7 @@
       </div>
     {/if}
 
-    {#if protocol !== "enttec"}
+    {#if !isUsb}
       <label class="field">
         <span>Network interface</span>
         <div class="row">
@@ -539,8 +576,12 @@
     {:else if protocol === "enttec"}
       Sending on {status?.destination ?? serialPort}
       {#if status?.device}
+        · {status.device.model}{status.device.untested ? " (untested)" : ""}
         · interface repeats frames at {status.device.rate} Hz · firmware {status.device.firmware} · serial {status.device.serial}
       {/if}
+    {:else if protocol === "openDmx"}
+      Sending on {status?.destination ?? serialPort} · Open DMX USB (untested) · measured
+      {status ? status.rate.fps.toFixed(1) : "–"} Hz · {status?.rate.frames ?? 0} frames
     {:else}
       Sending to {status?.destination ?? "…"} · measured {status ? status.rate.fps.toFixed(1) : "–"} Hz ·
       {status?.rate.frames ?? 0} frames

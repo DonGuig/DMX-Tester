@@ -5,6 +5,7 @@ pub mod enttec;
 pub mod hub;
 pub mod input;
 pub mod net;
+pub mod opendmx;
 pub mod output;
 pub mod sacn;
 pub mod stats;

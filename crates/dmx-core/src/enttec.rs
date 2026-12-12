@@ -1,4 +1,5 @@
-//! Enttec DMX USB Pro (and compatible widgets) over its FTDI virtual serial port.
+//! Enttec DMX USB Pro, and widgets that speak its protocol (DMXking ultraDMX
+//! range and other "Pro compatible" interfaces), over their virtual serial port.
 //!
 //! One [`EnttecDevice`] owns the serial port. Windows never open the port
 //! themselves: they claim a DMX port of the device for output or subscribe to
@@ -22,6 +23,15 @@ const EOM: u8 = 0xe7;
 const MAX_DATA: usize = 600;
 
 const LABEL_GET_SERIAL: u8 = 10;
+/// "USB Pro extensions" understood by DMXking and other makers' widgets (as
+/// used by the Open Lighting Architecture to tell widgets apart). Replies
+/// carry a 16-bit id, least significant byte first, then a name.
+const LABEL_GET_MANUFACTURER: u8 = 77;
+const LABEL_GET_DEVICE: u8 = 78;
+
+const ENTTEC_ESTA_ID: u16 = 0x454e;
+const DMXKING_ESTA_ID: u16 = 0x6a6b;
+const DMXKING_ULTRA_PRO_ID: u16 = 2;
 
 /// Break and mark-after-break times are expressed in units of 10.67 µs.
 pub const TIME_UNIT_US: f32 = 10.67;
@@ -36,18 +46,34 @@ const FTDI_VID: u16 = 0x0403;
 pub struct PortLabels {
     pub get_params: u8,
     pub set_params: u8,
-    pub rx_dmx: u8,
+    /// `None` on ports that cannot receive.
+    pub rx_dmx: Option<u8>,
     pub tx_dmx: u8,
-    pub rx_on_change: u8,
+    pub rx_on_change: Option<u8>,
 }
 
 /// Labels of the DMX USB Pro, and of port 1 of the Pro Mk2.
 pub const PORT1_LABELS: PortLabels = PortLabels {
     get_params: 3,
     set_params: 4,
-    rx_dmx: 5,
+    rx_dmx: Some(5),
     tx_dmx: 6,
-    rx_on_change: 8,
+    rx_on_change: Some(8),
+};
+
+/// DMXking ultraDMX Pro, output port A. Input keeps the standard labels;
+/// label 6 would send to both outputs at once.
+pub const ULTRA_PORT_A_LABELS: PortLabels = PortLabels {
+    tx_dmx: 100,
+    ..PORT1_LABELS
+};
+
+/// DMXking ultraDMX Pro, output port B (output only).
+pub const ULTRA_PORT_B_LABELS: PortLabels = PortLabels {
+    tx_dmx: 101,
+    rx_dmx: None,
+    rx_on_change: None,
+    ..PORT1_LABELS
 };
 
 pub fn frame(label: u8, data: &[u8]) -> Vec<u8> {
@@ -149,6 +175,10 @@ pub fn list_ports() -> Vec<SerialDevice> {
 #[serde(rename_all = "camelCase")]
 pub struct EnttecInfo {
     pub port: String,
+    /// Model name, as far as the widget tells it.
+    pub model: String,
+    /// The model has not been tried with DMX Tester.
+    pub untested: bool,
     pub firmware: String,
     pub serial: String,
     pub break_time: u8,
@@ -172,6 +202,9 @@ struct PortState {
 
 struct State {
     ports: Vec<PortState>,
+    /// Outputs are stopped by sending zeros rather than by switching the
+    /// widget to receive (dual-output widgets).
+    stop_with_zeros: bool,
     next_sink: u64,
     failed: Option<String>,
 }
@@ -188,7 +221,7 @@ impl Shared {
             state
                 .ports
                 .iter()
-                .find(|p| p.labels.rx_dmx == label)
+                .find(|p| p.labels.rx_dmx == Some(label))
                 .map(|p| p.sinks.iter().map(|(_, s)| s.clone()).collect())
         };
         match sinks {
@@ -286,6 +319,7 @@ impl EnttecDevice {
                     direction: Direction::Idle,
                     sinks: Vec::new(),
                 }],
+                stop_with_zeros: false,
                 next_sink: 0,
                 failed: None,
             }),
@@ -333,10 +367,20 @@ impl EnttecDevice {
     }
 
     fn request(&self, label: u8, data: &[u8], reply_label: u8) -> Result<Vec<u8>> {
+        self.request_within(label, data, reply_label, Duration::from_millis(800))
+    }
+
+    fn request_within(
+        &self,
+        label: u8,
+        data: &[u8],
+        reply_label: u8,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
         let replies = self.replies.lock().unwrap();
         while replies.try_recv().is_ok() {}
         self.write(label, data)?;
-        let deadline = Instant::now() + Duration::from_millis(800);
+        let deadline = Instant::now() + timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match replies.recv_timeout(left) {
@@ -344,7 +388,7 @@ impl EnttecDevice {
                 Ok(_) => continue,
                 Err(_) => {
                     return Err(Error::msg(format!(
-                        "{} did not answer. Is it an Enttec DMX USB Pro?",
+                        "{} did not answer. Is it a DMX USB Pro or compatible interface? (Open DMX USB interfaces are output only, with their own output type.)",
                         self.name
                     )))
                 }
@@ -375,7 +419,41 @@ impl EnttecDevice {
         } else {
             String::new()
         };
+        drop(info);
+        self.identify_model();
         Ok(())
+    }
+
+    /// Asks for the maker and model. A genuine Enttec Pro may not answer:
+    /// any widget that does not is handled as a standard Pro.
+    fn identify_model(&self) {
+        const WAIT: Duration = Duration::from_millis(300);
+        let maker = self
+            .request_within(LABEL_GET_MANUFACTURER, &[], LABEL_GET_MANUFACTURER, WAIT)
+            .ok()
+            .and_then(|r| parse_id(&r));
+        let device = maker.as_ref().and_then(|_| {
+            self.request_within(LABEL_GET_DEVICE, &[], LABEL_GET_DEVICE, WAIT)
+                .ok()
+                .and_then(|r| parse_id(&r))
+        });
+        let model = Model::from_ids(maker, device);
+        if model.dual_output {
+            let mut state = self.shared.state.lock().unwrap();
+            state.ports = [ULTRA_PORT_A_LABELS, ULTRA_PORT_B_LABELS]
+                .into_iter()
+                .map(|labels| PortState {
+                    labels,
+                    direction: Direction::Idle,
+                    sinks: Vec::new(),
+                })
+                .collect();
+            state.stop_with_zeros = true;
+        }
+        let mut info = self.info.lock().unwrap();
+        info.model = model.name;
+        info.untested = model.untested;
+        info.dmx_ports = if model.dual_output { 2 } else { 1 };
     }
 
     /// Writes break time, mark-after-break time and output rate to the widget.
@@ -409,7 +487,7 @@ impl EnttecDevice {
         };
         if ports == 1 {
             format!(
-                "This DMX USB Pro is already {what} in another window. A standard Pro cannot send and receive at the same time."
+                "This interface is already {what} in another window. A DMX USB Pro cannot send and receive at the same time."
             )
         } else {
             format!(
@@ -439,6 +517,12 @@ impl EnttecDevice {
 
     pub fn claim_input(self: &Arc<Self>, port: u8, sink: Arc<dyn FrameSink>) -> Result<InputClaim> {
         let labels = self.labels(port)?;
+        let Some(rx_on_change) = labels.rx_on_change else {
+            return Err(Error::msg(format!(
+                "DMX port {} of this interface is output only",
+                port + 1
+            )));
+        };
         let (id, first) = {
             let mut state = self.shared.state.lock().unwrap();
             let current = state.ports[port as usize].direction;
@@ -460,7 +544,7 @@ impl EnttecDevice {
         };
         if first {
             // Puts the port in receive mode, forwarding every frame.
-            self.write(labels.rx_on_change, &[0])?;
+            self.write(rx_on_change, &[0])?;
         }
         Ok(claim)
     }
@@ -505,8 +589,18 @@ impl OutputClaim {
 
 impl Drop for OutputClaim {
     fn drop(&mut self) {
-        // Any request other than "send DMX" makes the widget stop its output.
-        let _ = self.device.write(self.labels.rx_on_change, &[0]);
+        let stop_with_zeros = self.device.shared.state.lock().unwrap().stop_with_zeros;
+        match self.labels.rx_on_change {
+            // Any request other than "send DMX" makes a Pro stop its output.
+            Some(label) if !stop_with_zeros => {
+                let _ = self.device.write(label, &[0]);
+            }
+            // A widget with independent outputs keeps repeating its last
+            // frame: leave the fixtures at zero rather than as they were.
+            _ => {
+                let _ = self.send(0, &[0; crate::UNIVERSE_SIZE]);
+            }
+        }
         let mut state = self.device.shared.state.lock().unwrap();
         state.ports[self.port as usize].direction = Direction::Idle;
     }
@@ -536,9 +630,88 @@ impl Drop for InputClaim {
     }
 }
 
+/// A 16-bit id and a name, as in replies to the manufacturer and device
+/// requests.
+fn parse_id(reply: &[u8]) -> Option<(u16, String)> {
+    if reply.len() < 2 {
+        return None;
+    }
+    let id = u16::from_le_bytes([reply[0], reply[1]]);
+    let text = &reply[2..];
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    let name = String::from_utf8_lossy(&text[..end]).trim().to_string();
+    Some((id, name))
+}
+
+struct Model {
+    name: String,
+    untested: bool,
+    dual_output: bool,
+}
+
+impl Model {
+    fn from_ids(maker: Option<(u16, String)>, device: Option<(u16, String)>) -> Model {
+        let device_name = device.as_ref().map(|(_, n)| n.as_str()).unwrap_or("");
+        match (maker, &device) {
+            (Some((DMXKING_ESTA_ID, _)), _) => {
+                let id = device.as_ref().map(|(id, _)| *id);
+                // The ultraDMX Pro (id 2) and its successors have two
+                // outputs; the others are drop-in replacements for a Pro.
+                let dual_output =
+                    id == Some(DMXKING_ULTRA_PRO_ID) || device_name.to_lowercase().contains("pro");
+                let name = if device_name.is_empty() {
+                    if dual_output {
+                        "ultraDMX Pro"
+                    } else {
+                        "USB interface"
+                    }
+                } else {
+                    device_name
+                };
+                Model {
+                    name: format!("DMXking {name}"),
+                    untested: true,
+                    dual_output,
+                }
+            }
+            (Some((ENTTEC_ESTA_ID, _)), _) | (None, _) => Model {
+                name: if device_name.is_empty() {
+                    "Enttec DMX USB Pro or compatible".into()
+                } else {
+                    format!("Enttec {device_name}")
+                },
+                untested: false,
+                dual_output: false,
+            },
+            (Some((_, maker_name)), _) => Model {
+                name: format!("{maker_name} {device_name}").trim().to_string(),
+                untested: true,
+                dual_output: false,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognises_dmxking_models() {
+        let maker = Some((DMXKING_ESTA_ID, "DMXking.com".to_string()));
+        let pro = Model::from_ids(maker.clone(), parse_id(b"\x02\x00ultraDMX Pro\0"));
+        assert_eq!(pro.name, "DMXking ultraDMX Pro");
+        assert!(pro.dual_output && pro.untested);
+        let micro = Model::from_ids(maker, parse_id(b"\x03\x00ultraDMX Micro\0"));
+        assert_eq!(micro.name, "DMXking ultraDMX Micro");
+        assert!(!micro.dual_output);
+    }
+
+    #[test]
+    fn silent_widgets_are_standard_pros() {
+        let model = Model::from_ids(None, None);
+        assert!(!model.dual_output && !model.untested);
+    }
 
     #[test]
     fn frames_a_message() {

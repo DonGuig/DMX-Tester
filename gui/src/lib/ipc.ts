@@ -62,7 +62,8 @@ export type OutputTarget =
       preview: boolean;
     }
   | { type: "artNet"; portAddress: number; nic: string | null; destination: string | null }
-  | { type: "enttec"; port: string; dmxPort: number; breakTime: number; mabTime: number };
+  | { type: "enttec"; port: string; dmxPort: number; breakTime: number; mabTime: number }
+  | { type: "openDmx"; port: string; breakUs: number; mabUs: number };
 
 export interface OutputConfig {
   target: OutputTarget;
@@ -72,6 +73,8 @@ export interface OutputConfig {
 
 export interface EnttecInfo {
   port: string;
+  model: string;
+  untested: boolean;
   firmware: string;
   serial: string;
   breakTime: number;

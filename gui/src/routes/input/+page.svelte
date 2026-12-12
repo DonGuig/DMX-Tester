@@ -22,6 +22,8 @@
     "Port-Address": "The full 15-bit Art-Net universe number (0–32767), made of Net, Sub-Net and Universe.",
     "Net / Sub / Uni": "The three parts of the Art-Net Port-Address: Net (0–127), Sub-Net (0–15) and Universe (0–15).",
     Port: "The serial port the USB interface appears as on this computer.",
+    Model:
+      "Interface model, as reported by the interface. Interfaces that do not report one are handled as an Enttec DMX USB Pro. \"Untested\" models are supported from their published protocol but have not been tried with DMX Tester yet.",
     "DMX port": "Which DMX connector of the interface is read, on interfaces that have more than one.",
     "Serial number": "Serial number reported by the interface, useful to tell several identical widgets apart.",
     Firmware: "Firmware version reported by the interface.",
@@ -196,7 +198,7 @@
       <select bind:value={protocol}>
         <option value="artNet">Art-Net</option>
         <option value="sacn">sACN (E1.31)</option>
-        <option value="enttec">Enttec DMX USB Pro</option>
+        <option value="enttec">DMX USB Pro & compatible</option>
       </select>
     </label>
 

@@ -410,6 +410,14 @@ impl InputSession {
                 details.push(detail("Protocol", "DMX512 (USB interface)"));
                 if let Some(info) = &device {
                     details.push(detail("Port", info.port.clone()));
+                    details.push(detail(
+                        "Model",
+                        if info.untested {
+                            format!("{} (untested)", info.model)
+                        } else {
+                            info.model.clone()
+                        },
+                    ));
                     if info.dmx_ports > 1 {
                         details.push(detail("DMX port", (dmx_port + 1).to_string()));
                     }

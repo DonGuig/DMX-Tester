@@ -7,13 +7,15 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use dmx_core::enttec::{self, SerialDevice};
+use dmx_core::enttec::{self, EnttecInfo, SerialDevice};
 use dmx_core::hub::Hub;
 use dmx_core::input::{InputSession, InputSnapshot, InputSource};
 use dmx_core::net::{self, NetInterface};
 use dmx_core::output::{OutputConfig, OutputSession, OutputStatus};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{
+    AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+};
 
 /// How often a window is sent fresh input data, at most.
 const PUMP_INTERVAL: Duration = Duration::from_millis(16);
@@ -74,12 +76,16 @@ async fn open_window(
         _ => return Err(format!("unknown window kind {kind}")),
     };
     let n = counter.fetch_add(1, Ordering::Relaxed) + 1;
-    WebviewWindowBuilder::new(&app, format!("{kind}-{n}"), WebviewUrl::App(kind.clone().into()))
-        .title(format!("DMX {name} {n}"))
-        .inner_size(size.0, size.1)
-        .min_inner_size(720.0, 480.0)
-        .build()
-        .map_err(text)?;
+    WebviewWindowBuilder::new(
+        &app,
+        format!("{kind}-{n}"),
+        WebviewUrl::App(kind.clone().into()),
+    )
+    .title(format!("DMX {name} {n}"))
+    .inner_size(size.0, size.1)
+    .min_inner_size(720.0, 480.0)
+    .build()
+    .map_err(text)?;
     // The launcher has done its job once a first window is open. New windows
     // can then be opened from the menu in any window's top strip.
     if window.label() == LAUNCHER {
@@ -125,6 +131,17 @@ fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 #[tauri::command(async)]
 fn list_serial_ports() -> Vec<SerialDevice> {
     enttec::list_ports()
+}
+
+/// Identifies the DMX USB Pro (or compatible) on `port`: model and number of
+/// DMX ports. Leaves an interface that another window uses undisturbed.
+#[tauri::command(async)]
+fn usb_device_info(state: State<'_, AppState>, port: String) -> Result<EnttecInfo, String> {
+    state
+        .hub
+        .enttec(&port)
+        .map(|device| device.info())
+        .map_err(text)
 }
 
 #[tauri::command(async)]
@@ -320,6 +337,7 @@ pub fn run() {
             open_window,
             open_licenses,
             list_serial_ports,
+            usb_device_info,
             list_interfaces,
             input_open,
             input_close,
@@ -336,7 +354,10 @@ pub fn run() {
         .run(|app, event| {
             // Sent without an exit code only when the last window has closed;
             // quitting from the menu (Cmd+Q) does not go through here.
-            if let RunEvent::ExitRequested { code: None, api, .. } = event {
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
                 // Closing the launcher itself still quits, otherwise there would
                 // be no way out on Windows and Linux.
                 if *app.state::<AppState>().last_closed.lock().unwrap() != LAUNCHER {
@@ -355,7 +376,13 @@ fn open_launcher(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    let Some(config) = app.config().app.windows.iter().find(|w| w.label == LAUNCHER) else {
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == LAUNCHER)
+    else {
         return;
     };
     if let Err(e) = WebviewWindowBuilder::from_config(app, config).and_then(|b| b.build()) {
