@@ -29,6 +29,22 @@
       "preLaunchTask": "ui: build"
     },
     {
+      // Copies the project to the Parallels VM, builds it there and runs it
+      // (see .vscode/vm/run.sh). Add "release" to the command for a release build.
+      "name": "DMX Tester on Windows VM",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "sh .vscode/vm/run.sh windows",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "DMX Tester on Ubuntu VM",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "sh .vscode/vm/run.sh ubuntu",
+      "cwd": "${workspaceFolder}"
+    },
+    {
       "name": "Core tests (unit)",
       "type": "lldb",
       "request": "launch",
