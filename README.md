@@ -19,6 +19,7 @@ It has two windows, one for sending, the other for receiving. Each window can us
 - `crates/dmx-core`: protocols, USB interface driver, input/output engines and statistics. No UI code.
 - `gui`: the windows (SvelteKit, TypeScript).
 - `gui/src-tauri`: the Tauri application (window management and commands).
+- `gui/scripts/third-party-licenses.js`: generates, at build time, the list of third-party software shown in the Third-Party Licenses window (Rust crates linked into the app and JavaScript packages in the bundle, with their licence texts).
 
 ## Development
 

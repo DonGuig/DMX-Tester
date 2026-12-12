@@ -88,6 +88,40 @@ async fn open_window(
     Ok(())
 }
 
+/// Opens the Third-Party Licenses window, or brings it forward if it is open.
+#[tauri::command]
+fn open_licenses(app: AppHandle) -> Result<(), String> {
+    show_licenses(&app).map_err(text)
+}
+
+const LICENSES: &str = "licenses";
+
+fn show_licenses(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(LICENSES) {
+        return window.set_focus();
+    }
+    WebviewWindowBuilder::new(app, LICENSES, WebviewUrl::App(LICENSES.into()))
+        .title("Third-Party Licenses")
+        .inner_size(760.0, 720.0)
+        .min_inner_size(480.0, 360.0)
+        .build()?;
+    Ok(())
+}
+
+/// The standard menu, plus a Third-Party Licenses item under About in the app
+/// menu. macOS only: on Windows and Linux a menu would add a menu bar to every
+/// window, so the item is only in the menu of each window's top strip.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(app_submenu)) = menu.items()?.into_iter().next() {
+        let item = MenuItem::with_id(app, LICENSES, "Third-Party Licenses…", true, None::<&str>)?;
+        app_submenu.insert(&item, 1)?;
+    }
+    Ok(menu)
+}
+
 #[tauri::command(async)]
 fn list_serial_ports() -> Vec<SerialDevice> {
     enttec::list_ports()
@@ -259,7 +293,16 @@ fn start_automation(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
+        if event.id() == LICENSES {
+            if let Err(e) = show_licenses(app) {
+                eprintln!("cannot open the licenses window: {e}");
+            }
+        }
+    });
+    builder
         .manage(AppState::default())
         .setup(|_app| {
             #[cfg(debug_assertions)]
@@ -275,6 +318,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_window,
+            open_licenses,
             list_serial_ports,
             list_interfaces,
             input_open,

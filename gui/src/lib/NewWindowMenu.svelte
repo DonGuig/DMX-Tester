@@ -1,6 +1,6 @@
 <script lang="ts">
   // Icon button at the left of a window's top strip that opens a new input
-  // or output window.
+  // or output window, or the Third-Party Licenses window.
   import { invoke } from "@tauri-apps/api/core";
 
   let open = $state(false);
@@ -12,6 +12,16 @@
     try {
       error = null;
       await invoke("open_window", { kind });
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function showLicenses() {
+    open = false;
+    try {
+      error = null;
+      await invoke("open_licenses");
     } catch (e) {
       error = String(e);
     }
@@ -48,6 +58,8 @@
     <div class="menu" role="menu">
       <button role="menuitem" onclick={() => create("input")}>New Input Window</button>
       <button role="menuitem" onclick={() => create("output")}>New Output Window</button>
+      <div class="separator" role="separator"></div>
+      <button role="menuitem" onclick={showLicenses}>Third-Party Licenses</button>
     </div>
   {/if}
 </div>
@@ -122,6 +134,12 @@
     background: transparent;
     border-color: transparent;
     white-space: nowrap;
+  }
+
+  .separator {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--border);
   }
 
   .menu button:hover,
