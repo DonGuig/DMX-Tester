@@ -28,6 +28,9 @@ const LABEL_GET_SERIAL: u8 = 10;
 /// carry a 16-bit id, least significant byte first, then a name.
 const LABEL_GET_MANUFACTURER: u8 = 77;
 const LABEL_GET_DEVICE: u8 = 78;
+/// Answered by the Pro Mk2 only, with one byte.
+const LABEL_GET_HARDWARE_VERSION: u8 = 14;
+const MK2_HARDWARE_VERSIONS: [u8; 2] = [2, 3];
 
 const ENTTEC_ESTA_ID: u16 = 0x454e;
 const DMXKING_ESTA_ID: u16 = 0x6a6b;
@@ -437,7 +440,21 @@ impl EnttecDevice {
                 .ok()
                 .and_then(|r| parse_id(&r))
         });
-        let model = Model::from_ids(maker, device);
+        // A widget that gives no maker is most likely an Enttec Pro; only the
+        // Mk2 answers this one (the order the Open Lighting Architecture uses).
+        let hardware = match maker {
+            None => self
+                .request_within(
+                    LABEL_GET_HARDWARE_VERSION,
+                    &[],
+                    LABEL_GET_HARDWARE_VERSION,
+                    WAIT,
+                )
+                .ok()
+                .and_then(|r| (r.len() == 1).then(|| r[0])),
+            Some(_) => None,
+        };
+        let model = Model::from_ids(maker, device, hardware);
         if model.dual_output {
             let mut state = self.shared.state.lock().unwrap();
             state.ports = [ULTRA_PORT_A_LABELS, ULTRA_PORT_B_LABELS]
@@ -650,7 +667,20 @@ struct Model {
 }
 
 impl Model {
-    fn from_ids(maker: Option<(u16, String)>, device: Option<(u16, String)>) -> Model {
+    fn from_ids(
+        maker: Option<(u16, String)>,
+        device: Option<(u16, String)>,
+        hardware_version: Option<u8>,
+    ) -> Model {
+        if hardware_version.is_some_and(|v| MK2_HARDWARE_VERSIONS.contains(&v)) {
+            // Port 2 needs an API key from Enttec, which DMX Tester does not
+            // have: only port 1 is used, with the standard Pro labels.
+            return Model {
+                name: "Enttec DMX USB Pro Mk2".into(),
+                untested: true,
+                dual_output: false,
+            };
+        }
         let device_name = device.as_ref().map(|(_, n)| n.as_str()).unwrap_or("");
         match (maker, &device) {
             (Some((DMXKING_ESTA_ID, _)), _) => {
@@ -699,18 +729,29 @@ mod tests {
     #[test]
     fn recognises_dmxking_models() {
         let maker = Some((DMXKING_ESTA_ID, "DMXking.com".to_string()));
-        let pro = Model::from_ids(maker.clone(), parse_id(b"\x02\x00ultraDMX Pro\0"));
+        let pro = Model::from_ids(maker.clone(), parse_id(b"\x02\x00ultraDMX Pro\0"), None);
         assert_eq!(pro.name, "DMXking ultraDMX Pro");
         assert!(pro.dual_output && pro.untested);
-        let micro = Model::from_ids(maker, parse_id(b"\x03\x00ultraDMX Micro\0"));
+        let micro = Model::from_ids(maker, parse_id(b"\x03\x00ultraDMX Micro\0"), None);
         assert_eq!(micro.name, "DMXking ultraDMX Micro");
         assert!(!micro.dual_output);
     }
 
     #[test]
     fn silent_widgets_are_standard_pros() {
-        let model = Model::from_ids(None, None);
+        let model = Model::from_ids(None, None, None);
         assert!(!model.dual_output && !model.untested);
+        // Version 1 is the original Pro.
+        assert!(!Model::from_ids(None, None, Some(1)).untested);
+    }
+
+    #[test]
+    fn recognises_the_mk2() {
+        for version in MK2_HARDWARE_VERSIONS {
+            let model = Model::from_ids(None, None, Some(version));
+            assert_eq!(model.name, "Enttec DMX USB Pro Mk2");
+            assert!(!model.dual_output && model.untested);
+        }
     }
 
     #[test]

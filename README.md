@@ -10,7 +10,7 @@ It has two windows, one for sending, the other for receiving. Each window can us
 | sACN (E1.31) input and output, multicast or unicast | Working, tested by loopback |
 | Art-Net input and output, broadcast or unicast | Working, tested by loopback |
 | Enttec DMX USB Pro input and output | Working, tested on hardware |
-| Enttec DMX USB Pro Mk2, port 1 | Same messages as the standard Pro; untested |
+| Enttec DMX USB Pro Mk2, port 1 | Recognised from its hardware version, then used like a standard Pro; untested |
 | Enttec DMX USB Pro Mk2, port 2 | Not implemented: needs an API key issued by Enttec, and the message labels that go with that key |
 | DMXking ultraDMX Micro and other "Pro compatible" interfaces | Handled as a standard Pro; untested |
 | DMXking ultraDMX Pro / ultraDMX2 PRO | Recognised from the model it reports; output on port A or B, input on port A; untested. Stopping an output sends zeros, since its outputs may keep repeating the last frame |
