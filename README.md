@@ -15,9 +15,13 @@ It has two windows, one for sending, the other for receiving. Each window can us
 | DMXking ultraDMX Micro and other "Pro compatible" interfaces | Handled as a standard Pro; untested |
 | DMXking ultraDMX Pro / ultraDMX2 PRO | Recognised from the model it reports; output on port A or B, input on port A; untested. Stopping an output sends zeros, since its outputs may keep repeating the last frame |
 | Enttec Open DMX USB and FTDI clones (output only) | Implemented from the published behaviour; the computer times each frame, so break and MAB come out somewhat longer than set; untested |
-| Windows and Linux builds | Not yet built or tested |
+| Windows and Linux builds | Enttec DMX USB Pro tested on Windows 11 (ARM64) and Ubuntu 24.04 (ARM64) |
 
 Interfaces marked untested are implemented from their published protocols (and the Open Lighting Architecture's drivers) but have not been tried on hardware. Reports of what works or not are welcome.
+
+## Download
+
+Installers for macOS (universal), Windows (x64 and ARM64) and Linux (x64 and ARM64, .deb and AppImage) are on the [Releases](https://github.com/DonGuig/DMX-Tester/releases) page. They are not signed: see the release notes for how to open them the first time, and for the USB driver and permission setup on Windows and Linux.
 
 ## Layout
 
@@ -38,5 +42,7 @@ npm run tauri dev          # run the app
 npm run tauri build        # build the installable app
 npm run bundle:mac         # macOS: universal (Apple silicon + Intel) .app and .dmg
 ```
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`): set the version in `Cargo.toml`, `gui/package.json` and `gui/src-tauri/tauri.conf.json`, then push a matching tag (`git tag v0.9.0 && git push origin v0.9.0`) or run the Release workflow from the Actions tab. It uploads the installers to a draft release, to review and publish on GitHub.
 
 `bundle:mac` writes to `target/universal-apple-darwin/release/bundle/` (`macos/DMX Tester.app` and `dmg/`). It needs both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. The app is ad-hoc signed, not notarized. On another Mac, the first launch needs a right-click → Open, or System Settings → Privacy & Security → Open Anyway.

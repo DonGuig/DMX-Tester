@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "dmx-core"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "if-addrs",
  "libc",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "dmx-tester"
-version = "0.1.0"
+version = "0.9.0"
 dependencies = [
  "dmx-core",
  "serde",

@@ -61,7 +61,12 @@ function holdersOf(authors) {
   return names.join(", ");
 }
 
-function hostTarget() {
+/** The platform the app is built for: Tauri's target when it runs this build, else this machine. */
+function buildTarget() {
+  const target = process.env.TAURI_ENV_TARGET_TRIPLE;
+  // A universal macOS app links the same crates as the Apple silicon one.
+  if (target === "universal-apple-darwin") return "aarch64-apple-darwin";
+  if (target) return target;
   const info = execFileSync("rustc", ["-vV"], { encoding: "utf8" });
   return /^host: (.+)$/m.exec(info)[1];
 }
@@ -70,7 +75,7 @@ function rustPackages() {
   const metadata = JSON.parse(
     execFileSync(
       "cargo",
-      ["metadata", "--format-version", "1", "--locked", "--filter-platform", hostTarget()],
+      ["metadata", "--format-version", "1", "--locked", "--filter-platform", buildTarget()],
       { cwd: GUI_DIR, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     ),
   );
