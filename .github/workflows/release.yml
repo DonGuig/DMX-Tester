@@ -44,11 +44,18 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
                  --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n1)
           if [[ -z "$id" ]]; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" \
-              --title "DMX Tester $version" --notes-file .github/release-notes.md
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-                   --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n1)
+            # The new release takes a moment to show in the list: use the id
+            # the creation returns.
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                   -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+                   -f name="DMX Tester $version" -F draft=true \
+                   -F body=@.github/release-notes.md --jq .id)
           fi
+          if [[ -z "$id" ]]; then
+            echo "::error::Could not create or find the release for $tag."
+            exit 1
+          fi
+          echo "Release id: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
   build:
