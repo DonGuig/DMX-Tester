@@ -3,6 +3,15 @@
 DMX-Tester is simple app with the goal to visualize, test and troubleshoot DMX installations. It works on Mac, Windows and Linux and can communicate in ArtNet, sACN and use DMX USB interfaces such as the Enttec DMX USB Pro, DMXking ultraDMX or Open DMX USB.
 
 It has two windows, one for sending, the other for receiving. Each window can use its own DMX interface/network. You can open several windows at the same time.
+
+![Input window receiving Art-Net: each square fills with the value of its address, from light blue to red, next to the signal's frame rate, timing and source details](docs/screenshots/input-grid.png)
+
+*Input window: live values of the 512 addresses, with frame rate, jitter and source details on the side.*
+
+![Output window in grid mode: a dial sets the value, and clicking squares sends it to those addresses](docs/screenshots/output-grid.png)
+
+*Output window, grid mode: set a value with the dial, then click or drag across squares to send it.*
+
 ## Status
 
 | Feature | State |
