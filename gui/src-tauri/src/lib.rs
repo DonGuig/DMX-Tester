@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use dmx_core::drivers::{self, DriverIssue};
 use dmx_core::enttec::{self, EnttecInfo, SerialDevice};
 use dmx_core::hub::Hub;
 use dmx_core::input::{InputSession, InputSnapshot, InputSource};
@@ -131,6 +132,13 @@ fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 #[tauri::command(async)]
 fn list_serial_ports() -> Vec<SerialDevice> {
     enttec::list_ports()
+}
+
+/// USB DMX interfaces that are plugged in but missing from the port list
+/// because of their driver (Windows only).
+#[tauri::command(async)]
+fn usb_driver_issues() -> Vec<DriverIssue> {
+    drivers::driver_issues()
 }
 
 /// Identifies the DMX USB Pro (or compatible) on `port`: model and number of
@@ -337,6 +345,7 @@ pub fn run() {
             open_window,
             open_licenses,
             list_serial_ports,
+            usb_driver_issues,
             usb_device_info,
             list_interfaces,
             input_open,

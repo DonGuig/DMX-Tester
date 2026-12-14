@@ -1,6 +1,7 @@
 //! DMX protocols, devices and engines for DMX-Tester. No UI code lives here.
 
 pub mod artnet;
+pub mod drivers;
 pub mod enttec;
 pub mod hub;
 pub mod input;

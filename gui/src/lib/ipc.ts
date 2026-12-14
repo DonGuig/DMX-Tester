@@ -13,6 +13,12 @@ export interface SerialDevice {
   likelyEnttec: boolean;
 }
 
+/** A USB interface that is plugged in but has no usable port (Windows driver problem). */
+export interface DriverIssue {
+  device: string;
+  message: string;
+}
+
 export type InputSource =
   | { type: "sacn"; universe: number; nic: string | null }
   | { type: "artNet"; portAddress: number }

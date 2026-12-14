@@ -18,6 +18,7 @@
     type OutputStatus,
     type EnttecInfo,
     type OutputTarget,
+    type DriverIssue,
     type SerialDevice,
   } from "$lib/ipc";
 
@@ -54,6 +55,7 @@
 
   let interfaces = $state<NetInterface[]>([]);
   let serialPorts = $state<SerialDevice[]>([]);
+  let driverIssues = $state<DriverIssue[]>([]);
   // The DMX USB Pro (or compatible) on the selected port, once identified.
   let usbInfo = $state.raw<EnttecInfo | null>(null);
 
@@ -327,9 +329,10 @@
   });
 
   async function refreshDevices() {
-    [interfaces, serialPorts] = await Promise.all([
+    [interfaces, serialPorts, driverIssues] = await Promise.all([
       invoke<NetInterface[]>("list_interfaces"),
       invoke<SerialDevice[]>("list_serial_ports"),
+      invoke<DriverIssue[]>("usb_driver_issues"),
     ]);
     if (serialPort && !serialPorts.some((p) => p.port === serialPort)) serialPort = "";
     if (nic && !interfaces.some((i) => i.ip === nic)) nic = "";
@@ -484,6 +487,12 @@
     <div class="banner warn">
       Another output window is sending to the same destination. Receivers will see two competing sources.
     </div>
+  {/if}
+
+  {#if isUsb}
+    {#each driverIssues as issue (issue.device)}
+      <div class="banner warn"><strong>{issue.device} is plugged in but cannot be used.</strong> {issue.message}</div>
+    {/each}
   {/if}
 
   <div class="body">
