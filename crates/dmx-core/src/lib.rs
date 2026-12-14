@@ -32,3 +32,18 @@ impl Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Error for a serial port that failed to open, with the fix when there is a
+/// well-known one.
+pub(crate) fn port_open_error(name: &str, e: serialport::Error) -> Error {
+    let denied = e.kind() == serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied);
+    if cfg!(target_os = "linux") && denied {
+        // Serial devices belong to the dialout group on Debian and Ubuntu
+        // (uucp on Arch and Fedora); a new member must log in again.
+        return Error::msg(format!(
+            "Your user is not allowed to use {name}. Run `sudo usermod -aG dialout $USER` \
+             (the group is uucp on Arch and Fedora), then log out and back in."
+        ));
+    }
+    Error::msg(format!("Cannot open {name}: {e}"))
+}

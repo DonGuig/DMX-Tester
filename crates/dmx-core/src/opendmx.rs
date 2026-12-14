@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
 
 use crate::timing::Clock;
-use crate::{Error, Result};
+use crate::Result;
 
 const BAUD: u32 = 250_000;
 /// One slot on the wire: start bit, 8 data bits, 2 stop bits at 4 µs each.
@@ -42,7 +42,7 @@ impl OpenDmxPort {
             .flow_control(FlowControl::None)
             .timeout(Duration::from_millis(500))
             .open()
-            .map_err(|e| Error::msg(format!("Cannot open {name}: {e}")))?;
+            .map_err(|e| crate::port_open_error(name, e))?;
         port.clear_break()?;
         Ok(OpenDmxPort {
             port,

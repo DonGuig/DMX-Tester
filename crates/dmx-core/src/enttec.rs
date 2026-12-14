@@ -311,7 +311,7 @@ impl EnttecDevice {
         let port = serialport::new(name, 57_600)
             .timeout(Duration::from_millis(100))
             .open()
-            .map_err(|e| Error::msg(format!("Cannot open {name}: {e}")))?;
+            .map_err(|e| crate::port_open_error(name, e))?;
         let reader_port = port.try_clone()?;
 
         let shared = Arc::new(Shared {
