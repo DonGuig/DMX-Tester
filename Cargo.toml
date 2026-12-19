@@ -9,6 +9,7 @@ default-members = ["crates/dmx-core"]
 version = "0.9.0"
 edition = "2021"
 authors = ["Guillaume Couturier"]
+license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 dmx-core = { path = "crates/dmx-core" }

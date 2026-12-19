@@ -4,6 +4,7 @@ description = "DMX protocols (sACN, Art-Net, Enttec DMX USB Pro), input/output e
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [dependencies]
 serde = { workspace = true }

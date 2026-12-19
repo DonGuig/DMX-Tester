@@ -4,6 +4,7 @@ description = "Visualise, test and troubleshoot DMX over Art-Net, sACN and USB i
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+license.workspace = true
 
 [lib]
 # The `_lib` suffix keeps the lib name distinct from the bin name (an issue on

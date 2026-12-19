@@ -55,3 +55,11 @@ npm run bundle:mac         # macOS: universal (Apple silicon + Intel) .app and .
 Releases are built by GitHub Actions (`.github/workflows/release.yml`): set the version in `Cargo.toml`, `gui/package.json` and `gui/src-tauri/tauri.conf.json`, then push a matching tag (`git tag v0.9.0 && git push origin v0.9.0`) or run the Release workflow from the Actions tab. It uploads the installers to a draft release, to review and publish on GitHub.
 
 `bundle:mac` writes to `target/universal-apple-darwin/release/bundle/` (`macos/DMX Tester.app` and `dmg/`). It needs both Rust targets: `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. The app is ad-hoc signed, not notarized. On another Mac, the first launch needs a right-click → Open, or System Settings → Privacy & Security → Open Anyway.
+
+## License
+
+Copyright © 2026 Guillaume Couturier
+
+DMX-Tester is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed without any warranty. See [LICENSE](LICENSE) for the full text.
+
+The third-party software included in the app keeps its own licences, listed in the app's Third-Party Licenses window.
