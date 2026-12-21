@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use dmx_core::hub::Hub;
 use dmx_core::input::{InputSession, InputSource};
-use dmx_core::output::{OutputConfig, OutputSession, OutputTarget};
+use dmx_core::output::{OutputConfig, OutputSession, OutputTarget, Waves};
 
 fn ramp() -> Vec<u8> {
     (0..512).map(|i| (i % 256) as u8).collect()
@@ -236,4 +236,55 @@ fn artnet_loopback_and_history() {
         (fps - 5.0).abs() < 1.0,
         "measured {fps} Hz after the change"
     );
+}
+
+#[test]
+fn sine_waves_reach_the_input() {
+    let hub = Hub::with_ports(45574, 46460);
+    let input = InputSession::open(
+        &hub,
+        InputSource::Sacn {
+            universe: 9,
+            nic: None,
+        },
+    )
+    .unwrap();
+    let output = OutputSession::open(
+        &hub,
+        OutputConfig {
+            target: sacn_target(9, 100, "waves"),
+            rate_hz: 40.0,
+            slots: 512,
+        },
+        &[],
+    )
+    .unwrap();
+    output.set_waves(&Waves {
+        low: 0,
+        high: 255,
+        period_s: 1.0,
+        channels: vec![(5, 0.0)],
+    });
+
+    // Sampled over one period, the address sweeps most of the range.
+    let mut seen = Vec::new();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(50));
+        seen.push(input.snapshot().values[4]);
+    }
+    let (min, max) = (*seen.iter().min().unwrap(), *seen.iter().max().unwrap());
+    assert!(min < 30 && max > 225, "address 5 went through {seen:?}");
+    assert!(input.snapshot().values[5] == 0);
+
+    // The session reports the frames it sends, waves included.
+    let mut reported = Vec::new();
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(50));
+        reported.push(output.frame()[4]);
+    }
+    let (min, max) = (
+        *reported.iter().min().unwrap(),
+        *reported.iter().max().unwrap(),
+    );
+    assert!(min < 30 && max > 225, "frames reported {reported:?}");
 }

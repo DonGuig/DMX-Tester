@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import Dial from "$lib/Dial.svelte";
   import DmxGrid from "$lib/DmxGrid.svelte";
@@ -10,6 +10,7 @@
   import { parseAddressList } from "$lib/addresses";
   import {
     ENTTEC_TIME_UNIT_US,
+    WAVE_PERIOD_RANGE,
     artnetParts,
     inRange,
     isIpv4,
@@ -20,6 +21,7 @@
     type OutputTarget,
     type DriverIssue,
     type SerialDevice,
+    type Waves,
   } from "$lib/ipc";
 
   // --- Destination and technical settings (top strip) ---
@@ -63,9 +65,106 @@
   let values = $state<number[]>(new Array(512).fill(0));
   let level = $state(255);
   // Latch: a click sets the value and it stays. Momentary: the value is held
-  // only while the button is down.
-  let clickMode = $state<"latch" | "momentary">("latch");
+  // only while the button is down. Sine: a click starts a sine wave, and it
+  // runs until the square is clicked again.
+  type ClickMode = "latch" | "momentary" | "sine";
+  let clickMode = $state<ClickMode>("latch");
   let hovered = $state<number | null>(null);
+
+  // --- Sine waves. The backend generates them, and the grid shows the
+  // frames it actually sends. ---
+  let sineLow = $state(0);
+  let sineHigh = $state(255);
+  let sinePeriod = $state(3); // seconds
+  // Addresses running a wave, with when each started (performance.now() ms).
+  let waves = $state.raw(new Map<number, number>());
+  let waveSet = $derived(new Set(waves.keys()));
+  // Last frame the output sent, fetched while waves run.
+  let sentFrame = $state.raw<number[] | null>(null);
+
+  // Values set here, with the waves as they last went out on top. While
+  // stopped nothing goes out, and the waves' squares stay at 0.
+  let shown = $derived.by(() => {
+    if (waves.size === 0 || !sentFrame) return values;
+    const out = values.slice();
+    for (const address of waves.keys()) out[address - 1] = sentFrame[address - 1];
+    return out;
+  });
+
+  // Fetches the sent frames once per screen refresh while waves run, one
+  // request at a time.
+  $effect(() => {
+    if (!running || waves.size === 0) {
+      sentFrame = null;
+      return;
+    }
+    let live = true;
+    let pending = false;
+    let frame = requestAnimationFrame(function tick() {
+      if (!pending) {
+        pending = true;
+        invoke<number[] | null>("output_frame")
+          .then((f) => {
+            if (live) sentFrame = f;
+          })
+          .catch(() => {})
+          .finally(() => (pending = false));
+      }
+      frame = requestAnimationFrame(tick);
+    });
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+    };
+  });
+
+  function wavesPayload(): Waves {
+    const t = performance.now();
+    return {
+      low: sineLow,
+      high: sineHigh,
+      periodS: sinePeriod,
+      channels: [...waves].map(([address, start]) => [address, (t - start) / 1000]),
+    };
+  }
+
+  // Keeps the backend's waves in step with the ones here.
+  $effect(() => {
+    const payload = wavesPayload();
+    if (untrack(() => running)) invoke("output_waves", { waves: payload }).catch(() => {});
+  });
+
+  /** Number typed in a field, or null when it is not within min..max. */
+  function typed(e: Event, min: number, max: number, integer = true): number | null {
+    const n = Number((e.currentTarget as HTMLInputElement).value);
+    const v = integer ? Math.round(n) : n;
+    return Number.isFinite(v) && v >= min && v <= max ? v : null;
+  }
+
+  // The range settings show while the pointer is on the Sine button or on
+  // them, or while one of them has the focus.
+  let sineOpen = $state(false);
+  let sineWrap = $state<HTMLDivElement>();
+  let sinePointer = false;
+  let sineTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function sineEnter() {
+    sinePointer = true;
+    clearTimeout(sineTimer);
+    sineTimer = setTimeout(() => (sineOpen = true), 150);
+  }
+
+  function sineLeave() {
+    sinePointer = false;
+    clearTimeout(sineTimer);
+    sineTimer = setTimeout(() => {
+      if (!sineWrap?.contains(document.activeElement)) sineOpen = false;
+    }, 300);
+  }
+
+  function sineFocusOut(e: FocusEvent) {
+    if (!sinePointer && !sineWrap?.contains(e.relatedTarget as Node | null)) sineOpen = false;
+  }
 
   interface FaderDef {
     id: number;
@@ -157,7 +256,7 @@
     queue = queue.then(async () => {
       try {
         if (next) {
-          await invoke("output_open", { config: next, values: $state.snapshot(values) });
+          await invoke("output_open", { config: next, values: $state.snapshot(values), waves: wavesPayload() });
           error = null;
         } else {
           await invoke("output_close");
@@ -212,8 +311,30 @@
 
   // Value a latch drag paints with, decided by the square where it started.
   let paintValue = 0;
+  // Whether a sine drag starts waves or stops them, decided the same way.
+  let paintWave = true;
   // Addresses held on by a momentary press.
   const held = new Set<number>();
+
+  /** Starts a wave on `address`, which goes back to 0 when it stops. */
+  function startWave(address: number) {
+    if (waves.has(address)) return;
+    waves = new Map(waves).set(address, performance.now());
+    send([[address, 0]]);
+  }
+
+  /** Stops the wave on `address`, if any; returns whether there was one. */
+  function stopWave(address: number): boolean {
+    if (!waves.has(address)) return false;
+    const next = new Map(waves);
+    next.delete(address);
+    waves = next;
+    return true;
+  }
+
+  function stopAllWaves() {
+    if (waves.size) waves = new Map();
+  }
 
   function pick(address: number, drag: boolean) {
     if (clickMode === "momentary") {
@@ -221,9 +342,18 @@
       send([[address, level]]);
       return;
     }
+    if (clickMode === "sine") {
+      // Clicking a square that runs a wave stops it.
+      if (!drag) paintWave = !waves.has(address);
+      if (paintWave) startWave(address);
+      else if (stopWave(address)) send([[address, 0]]);
+      return;
+    }
+    // A latch click on a wave replaces it with the value.
+    const waving = stopWave(address);
     if (!drag) {
       // Clicking a square that already holds this value turns it off.
-      paintValue = level > 0 && values[address - 1] === level ? 0 : level;
+      paintValue = !waving && level > 0 && values[address - 1] === level ? 0 : level;
     }
     send([[address, paintValue]]);
   }
@@ -237,6 +367,7 @@
 
   /** Sets every address and fader to 0, as part of a mode change. */
   function zeroAll() {
+    stopAllWaves();
     for (const f of faders) f.value = 0;
     if (!values.some((v) => v > 0)) return;
     const updates = Array.from({ length: 512 }, (_, i) => [i + 1, 0] as [number, number]);
@@ -245,7 +376,7 @@
     if (running) invoke("output_set", { updates }).catch(() => {});
   }
 
-  function setClickMode(next: "latch" | "momentary") {
+  function setClickMode(next: ClickMode) {
     if (next === clickMode) return;
     clickMode = next;
     // Latched values would stay on under momentary presses: start from zero.
@@ -260,6 +391,7 @@
   }
 
   function setAll(value: number) {
+    stopAllWaves();
     send(Array.from({ length: 512 }, (_, i) => [i + 1, value] as [number, number]));
     for (const f of faders) f.value = value;
   }
@@ -350,7 +482,14 @@
   let shownError = $derived(error ?? (running ? (status?.error ?? null) : null));
 </script>
 
-<svelte:window onpointerup={release} onpointercancel={release} onblur={release} />
+<svelte:window
+  onpointerup={release}
+  onpointercancel={release}
+  onblur={release}
+  onkeydown={(e) => {
+    if (e.key === "Escape") sineOpen = false;
+  }}
+/>
 
 <div class="window">
   <div class="strip">
@@ -522,12 +661,79 @@
           <div class="segmented click-mode">
             <button class:on={clickMode === "latch"} onclick={() => setClickMode("latch")}>Latch</button>
             <button class:on={clickMode === "momentary"} onclick={() => setClickMode("momentary")}>Momentary</button>
+            <!-- The pointer handlers only show the settings; keyboard users get them on focus. -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div
+              class="sine"
+              bind:this={sineWrap}
+              onpointerenter={sineEnter}
+              onpointerleave={sineLeave}
+              onfocusin={() => (sineOpen = true)}
+              onfocusout={sineFocusOut}
+            >
+              <button class:on={clickMode === "sine"} onclick={() => setClickMode("sine")} aria-expanded={sineOpen}
+                >Sine</button
+              >
+              {#if sineOpen}
+                <div class="sine-panel">
+                  <div class="sine-box">
+                    <strong>Sine wave</strong>
+                    <div class="row">
+                      <label class="field">
+                        <span>Low</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="255"
+                          value={sineLow}
+                          oninput={(e) => {
+                            const v = typed(e, 0, 255);
+                            if (v !== null) sineLow = v;
+                          }}
+                        />
+                      </label>
+                      <label class="field">
+                        <span>High</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max="255"
+                          value={sineHigh}
+                          oninput={(e) => {
+                            const v = typed(e, 0, 255);
+                            if (v !== null) sineHigh = v;
+                          }}
+                        />
+                      </label>
+                      <label class="field">
+                        <span>Period (s)</span>
+                        <input
+                          type="number"
+                          min={WAVE_PERIOD_RANGE[0]}
+                          max={WAVE_PERIOD_RANGE[1]}
+                          step="0.1"
+                          value={sinePeriod}
+                          oninput={(e) => {
+                            const v = typed(e, WAVE_PERIOD_RANGE[0], WAVE_PERIOD_RANGE[1], false);
+                            if (v !== null) sinePeriod = v;
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <span class="hint">Each wave starts at Low. Changes apply to the waves already running.</span>
+                  </div>
+                </div>
+              {/if}
+            </div>
           </div>
         </div>
         <p>
           {#if clickMode === "latch"}
             Click a square, or drag across several, to send this value. Clicking a square that already has this
             value sets it back to 0.
+          {:else if clickMode === "sine"}
+            Click a square, or drag across several, to start a sine wave between {sineLow} and {sineHigh} every
+            {sinePeriod} s. Click it again to stop it and set it back to 0. Point at Sine to change the wave.
           {:else}
             Squares get this value while the mouse button is held down, and go back to 0 when it is released.
             Switching to Momentary sets every address to 0.
@@ -538,7 +744,8 @@
       </aside>
       <div class="main">
         <DmxGrid
-          {values}
+          values={shown}
+          highlighted={waveSet}
           slotCount={inRange(slots, 1, 512) ? slots : 512}
           onpick={pick}
           onrelease={release}
@@ -597,7 +804,8 @@
     {/if}
     <span class="spacer"></span>
     {#if mode === "grid" && hovered !== null}
-      Address <strong>{hovered}</strong> = <strong>{values[hovered - 1]}</strong>
+      Address <strong>{hovered}</strong> = <strong>{shown[hovered - 1]}</strong>
+      {#if waves.has(hovered)}(sine){/if}
     {/if}
   </footer>
 </div>
@@ -634,6 +842,53 @@
 
   .click-mode button {
     flex: 1;
+  }
+
+  /* The Sine button sits in a wrapper that also holds its settings. */
+  .click-mode .sine {
+    position: relative;
+    display: flex;
+    flex: 1;
+  }
+
+  .click-mode .sine > button {
+    margin-left: -1px;
+    border-radius: 0 5px 5px 0;
+  }
+
+  /* Starts right under the button, so the pointer can move onto it, and
+     spreads over the grid: the side panel is too narrow for it. */
+  .sine-panel {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 10;
+    padding-top: 4px;
+  }
+
+  .sine-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 220px;
+    padding: 10px 12px;
+    font-size: 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  }
+
+  .sine-box .row {
+    gap: 8px;
+  }
+
+  .sine-box input {
+    width: 56px;
+  }
+
+  .sine-box .hint {
+    color: var(--muted);
   }
 
   /* Names that show an explanation on hover. */

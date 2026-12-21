@@ -126,9 +126,84 @@ pub struct OutputStatus {
     pub device: Option<EnttecInfo>,
 }
 
+/// Sine waves the output generates itself on some addresses, so that they
+/// keep a steady pace whatever the window that started them is doing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Waves {
+    /// Value at the start of each cycle.
+    pub low: u8,
+    /// Value half a cycle later.
+    pub high: u8,
+    /// Length of one cycle, in seconds.
+    pub period_s: f32,
+    /// (1-based address, seconds since its wave started) pairs.
+    pub channels: Vec<(u16, f64)>,
+}
+
+/// Shortest and longest sine period, in seconds.
+pub const WAVE_PERIOD_RANGE: (f32, f32) = (0.1, 3600.0);
+
+/// Value of a sine wave `elapsed` seconds after it started: `low` at the
+/// start of each cycle, `high` half a cycle later.
+pub fn sine_value(low: u8, high: u8, period_s: f32, elapsed: f64) -> u8 {
+    let period = if period_s.is_finite() {
+        period_s.clamp(WAVE_PERIOD_RANGE.0, WAVE_PERIOD_RANGE.1)
+    } else {
+        1.0
+    } as f64;
+    let phase = (elapsed / period).rem_euclid(1.0);
+    let t = (1.0 - (std::f64::consts::TAU * phase).cos()) / 2.0;
+    let value = low as f64 + (high as f64 - low as f64) * t;
+    value.round().clamp(0.0, 255.0) as u8
+}
+
+/// `Waves` with start times on this computer's clock.
+#[derive(Default)]
+struct WaveState {
+    low: u8,
+    high: u8,
+    period_s: f32,
+    /// (0-based slot, start) pairs.
+    starts: Vec<(usize, Instant)>,
+}
+
+impl WaveState {
+    fn new(waves: &Waves) -> Self {
+        let now = Instant::now();
+        let starts = waves
+            .channels
+            .iter()
+            .filter(|(address, _)| (1..=UNIVERSE_SIZE as u16).contains(address))
+            .map(|&(address, age)| {
+                let age = Duration::try_from_secs_f64(age.max(0.0)).unwrap_or_default();
+                (address as usize - 1, now.checked_sub(age).unwrap_or(now))
+            })
+            .collect();
+        WaveState {
+            low: waves.low,
+            high: waves.high,
+            period_s: waves.period_s,
+            starts,
+        }
+    }
+
+    /// Writes the current value of every wave into `buffer`.
+    fn apply(&self, buffer: &mut [u8; UNIVERSE_SIZE], now: Instant) {
+        for &(slot, start) in &self.starts {
+            let elapsed = now.saturating_duration_since(start).as_secs_f64();
+            buffer[slot] = sine_value(self.low, self.high, self.period_s, elapsed);
+        }
+    }
+}
+
 struct Shared {
     running: AtomicBool,
+    /// Values set by the window. Waves are added on top when a frame is made.
     buffer: Mutex<[u8; UNIVERSE_SIZE]>,
+    waves: Mutex<WaveState>,
+    /// The last frame handed to the destination, waves included.
+    frame: Mutex<[u8; UNIVERSE_SIZE]>,
     config: Mutex<OutputConfig>,
     stats: Mutex<FrameStats>,
     error: Mutex<Option<String>>,
@@ -396,10 +471,16 @@ fn run(shared: Arc<Shared>, mut tx: Tx) {
     let mut next = Instant::now();
     while shared.running.load(Ordering::Relaxed) {
         let config = shared.config.lock().unwrap().clone();
-        let buffer = *shared.buffer.lock().unwrap();
+        let mut buffer = *shared.buffer.lock().unwrap();
+        shared
+            .waves
+            .lock()
+            .unwrap()
+            .apply(&mut buffer, Instant::now());
         let slots = (config.slots as usize).clamp(1, UNIVERSE_SIZE);
         match tx.send(&config, &buffer[..slots], &shared) {
             Ok(sent) => {
+                *shared.frame.lock().unwrap() = buffer;
                 if sent {
                     shared.stats.lock().unwrap().record(Instant::now());
                 }
@@ -430,6 +511,16 @@ pub struct OutputSession {
 
 impl OutputSession {
     pub fn open(hub: &Hub, config: OutputConfig, values: &[u8]) -> Result<Self> {
+        Self::open_with_waves(hub, config, values, &Waves::default())
+    }
+
+    /// Like `open`, with sine waves running from the first frame.
+    pub fn open_with_waves(
+        hub: &Hub,
+        config: OutputConfig,
+        values: &[u8],
+        waves: &Waves,
+    ) -> Result<Self> {
         let (tx, destination) = Tx::open(hub, &config.target)?;
         let mut buffer = [0u8; UNIVERSE_SIZE];
         let n = values.len().min(UNIVERSE_SIZE);
@@ -439,6 +530,8 @@ impl OutputSession {
         let shared = Arc::new(Shared {
             running: AtomicBool::new(true),
             buffer: Mutex::new(buffer),
+            waves: Mutex::new(WaveState::new(waves)),
+            frame: Mutex::new([0; UNIVERSE_SIZE]),
             config: Mutex::new(config),
             stats: Mutex::new(FrameStats::default()),
             error: Mutex::new(None),
@@ -484,8 +577,16 @@ impl OutputSession {
         }
     }
 
-    pub fn values(&self) -> [u8; UNIVERSE_SIZE] {
-        *self.shared.buffer.lock().unwrap()
+    /// Replaces the sine waves. Their addresses show the waves' values
+    /// instead of those given to `set`, until they are taken out.
+    pub fn set_waves(&self, waves: &Waves) {
+        *self.shared.waves.lock().unwrap() = WaveState::new(waves);
+    }
+
+    /// Values of the last frame sent, waves included (all 0 before the
+    /// first one). Slots past the configured count were not sent.
+    pub fn frame(&self) -> [u8; UNIVERSE_SIZE] {
+        *self.shared.frame.lock().unwrap()
     }
 
     pub fn status(&self) -> OutputStatus {
@@ -505,5 +606,36 @@ impl Drop for OutputSession {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sine_starts_low_and_peaks_half_a_cycle_later() {
+        assert_eq!(sine_value(10, 200, 2.0, 0.0), 10);
+        assert_eq!(sine_value(10, 200, 2.0, 0.5), 105);
+        assert_eq!(sine_value(10, 200, 2.0, 1.0), 200);
+        assert_eq!(sine_value(10, 200, 2.0, 2.0), 10);
+        assert_eq!(sine_value(10, 200, 2.0, 7.0), 200);
+        // Low above high runs the other way round.
+        assert_eq!(sine_value(255, 0, 1.0, 0.0), 255);
+        assert_eq!(sine_value(255, 0, 1.0, 0.5), 0);
+    }
+
+    #[test]
+    fn waves_replace_the_values_set_on_their_addresses() {
+        let state = WaveState::new(&Waves {
+            low: 0,
+            high: 100,
+            period_s: 4.0,
+            channels: vec![(1, 2.0), (3, 0.0), (0, 1.0), (513, 1.0)],
+        });
+        let mut buffer = [50u8; UNIVERSE_SIZE];
+        state.apply(&mut buffer, Instant::now());
+        assert_eq!(&buffer[..4], &[100, 50, 0, 50]);
+        assert!(buffer[4..].iter().all(|&v| v == 50));
     }
 }

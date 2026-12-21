@@ -12,7 +12,7 @@ use dmx_core::enttec::{self, EnttecInfo, SerialDevice};
 use dmx_core::hub::Hub;
 use dmx_core::input::{InputSession, InputSnapshot, InputSource};
 use dmx_core::net::{self, NetInterface};
-use dmx_core::output::{OutputConfig, OutputSession, OutputStatus};
+use dmx_core::output::{OutputConfig, OutputSession, OutputStatus, Waves};
 use tauri::ipc::Channel;
 use tauri::{
     AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
@@ -246,6 +246,7 @@ fn output_open(
     state: State<'_, AppState>,
     config: OutputConfig,
     values: Vec<u8>,
+    waves: Option<Waves>,
 ) -> Result<(), String> {
     let label = window.label().to_string();
     let previous = {
@@ -259,7 +260,9 @@ fn output_open(
     };
     // Stop the old stream before starting the new one.
     drop(previous);
-    let session = OutputSession::open(&state.hub, config, &values).map_err(text)?;
+    let waves = waves.unwrap_or_default();
+    let session =
+        OutputSession::open_with_waves(&state.hub, config, &values, &waves).map_err(text)?;
     state.outputs.lock().unwrap().insert(label, session);
     Ok(())
 }
@@ -276,6 +279,25 @@ fn output_set(window: Window, state: State<'_, AppState>, updates: Vec<(u16, u8)
     if let Some(session) = state.outputs.lock().unwrap().get(window.label()) {
         session.set(&updates);
     }
+}
+
+/// Replaces the sine waves the output generates.
+#[tauri::command]
+fn output_waves(window: Window, state: State<'_, AppState>, waves: Waves) {
+    if let Some(session) = state.outputs.lock().unwrap().get(window.label()) {
+        session.set_waves(&waves);
+    }
+}
+
+/// Values of the last frame the window's output sent.
+#[tauri::command]
+fn output_frame(window: Window, state: State<'_, AppState>) -> Option<Vec<u8>> {
+    state
+        .outputs
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .map(|s| s.frame().to_vec())
 }
 
 #[tauri::command]
@@ -356,6 +378,8 @@ pub fn run() {
             output_open,
             output_close,
             output_set,
+            output_waves,
+            output_frame,
             output_status,
         ])
         .build(tauri::generate_context!())

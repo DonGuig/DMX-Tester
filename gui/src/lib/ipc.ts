@@ -77,6 +77,18 @@ export interface OutputConfig {
   slots: number;
 }
 
+/** Sine waves an output generates itself (`dmx_core::output::Waves`). */
+export interface Waves {
+  low: number;
+  high: number;
+  periodS: number;
+  /** (address, seconds since its wave started) pairs. */
+  channels: [number, number][];
+}
+
+/** Shortest and longest sine period, in seconds. */
+export const WAVE_PERIOD_RANGE = [0.1, 3600] as const;
+
 export interface EnttecInfo {
   port: string;
   model: string;

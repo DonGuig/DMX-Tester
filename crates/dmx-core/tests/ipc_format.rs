@@ -3,7 +3,7 @@
 
 use dmx_core::hub::Hub;
 use dmx_core::input::{InputSession, InputSource};
-use dmx_core::output::{OutputConfig, OutputTarget};
+use dmx_core::output::{OutputConfig, OutputTarget, Waves};
 
 #[test]
 fn input_sources_sent_by_the_ui_are_understood() {
@@ -80,6 +80,13 @@ fn output_configs_sent_by_the_ui_are_understood() {
     // (address, value) pairs of `output_set`.
     let updates: Vec<(u16, u8)> = serde_json::from_str("[[84,90],[512,255]]").unwrap();
     assert_eq!(updates, vec![(84, 90), (512, 255)]);
+
+    // Sine waves of `output_open` and `output_waves`.
+    let waves: Waves =
+        serde_json::from_str(r#"{"low":0,"high":255,"periodS":2,"channels":[[1,0.5],[12,0]]}"#)
+            .unwrap();
+    assert_eq!(waves.period_s, 2.0);
+    assert_eq!(waves.channels, vec![(1, 0.5), (12, 0.0)]);
 }
 
 #[test]
