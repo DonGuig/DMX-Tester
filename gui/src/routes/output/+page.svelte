@@ -390,6 +390,22 @@
     zeroAll();
   }
 
+  // Addresses "Set range" sets, in either order.
+  let rangeStart = $state(1);
+  let rangeEnd = $state(512);
+
+  /** Sets addresses `from` to `to` (either order), stopping their waves. */
+  function setRange(from: number, to: number, value: number) {
+    const [first, last] = from <= to ? [from, to] : [to, from];
+    const inRange = [...waves.keys()].filter((a) => a >= first && a <= last);
+    if (inRange.length) {
+      const next = new Map(waves);
+      for (const a of inRange) next.delete(a);
+      waves = next;
+    }
+    send(Array.from({ length: last - first + 1 }, (_, i) => [first + i, value] as [number, number]));
+  }
+
   function setAll(value: number) {
     stopAllWaves();
     send(Array.from({ length: 512 }, (_, i) => [i + 1, value] as [number, number]));
@@ -739,8 +755,39 @@
             Switching to Momentary sets every address to 0.
           {/if}
         </p>
-        <button onclick={() => setAll(level)}>Set all 512 to {level}</button>
-        <button onclick={() => setAll(0)}>Clear all</button>
+        <div class="field">
+          <span>Range</span>
+          <button onclick={() => setRange(rangeStart, rangeEnd, level)}>Set range to {level}</button>
+          <div class="row range">
+            <label class="field">
+              <span>From</span>
+              <input
+                type="number"
+                min="1"
+                max="512"
+                value={rangeStart}
+                oninput={(e) => {
+                  const v = typed(e, 1, 512);
+                  if (v !== null) rangeStart = v;
+                }}
+              />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input
+                type="number"
+                min="1"
+                max="512"
+                value={rangeEnd}
+                oninput={(e) => {
+                  const v = typed(e, 1, 512);
+                  if (v !== null) rangeEnd = v;
+                }}
+              />
+            </label>
+          </div>
+        </div>
+        <button class="clear" onclick={() => setAll(0)}>Clear all</button>
       </aside>
       <div class="main">
         <DmxGrid
@@ -900,6 +947,29 @@
 
   .presets button {
     flex: 1;
+  }
+
+  .range {
+    gap: 8px;
+  }
+
+  .range .field {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .range input {
+    width: 100%;
+  }
+
+  .clear {
+    margin-top: 5px;
+  }
+
+  /* Written as typed, so they don't read as section headers. */
+  .range .field > span {
+    text-transform: none;
+    letter-spacing: 0;
   }
 
   .main {
